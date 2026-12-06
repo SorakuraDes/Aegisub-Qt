@@ -45,6 +45,8 @@ class AudioViewModel final : public QObject {
     Q_PROPERTY(int playbackEndMs READ playbackEndMs NOTIFY playingChanged)
     Q_PROPERTY(bool followPlayhead READ followPlayhead WRITE setFollowPlayhead
                    NOTIFY followPlayheadChanged)
+    Q_PROPERTY(bool autoCommit READ autoCommit WRITE setAutoCommit
+                   NOTIFY autoCommitChanged)
     Q_PROPERTY(double zoomPxPerSec READ zoomPxPerSec NOTIFY viewChanged)
     Q_PROPERTY(int viewStartMs READ viewStartMs NOTIFY viewChanged)
     Q_PROPERTY(int activeStartMs READ activeStartMs NOTIFY activeTimesChanged)
@@ -98,6 +100,8 @@ public:
     int playbackEndMs() const { return playback_end_ms_; }
     bool followPlayhead() const { return follow_playhead_; }
     void setFollowPlayhead(bool enabled);
+    bool autoCommit() const { return auto_commit_; }
+    void setAutoCommit(bool enabled);
     double zoomPxPerSec() const;
     int viewStartMs() const;
     int activeStartMs() const;
@@ -190,6 +194,11 @@ public:
     /// COMMIT_DIAG_TIME commit (single undo step; grid/edit box/video react
     /// through the normal AssFile::Commit bus).
     Q_INVOKABLE void commitLineTiming(int new_start_ms, int new_end_ms);
+    /// Live-commit timing during a drag when Audio/Auto/Commit is enabled,
+    /// coalescing all updates in the gesture into a single undo step until
+    /// `finalize` resets the amend id.
+    Q_INVOKABLE void autoCommitLineTiming(int new_start_ms, int new_end_ms, bool finalize = false);
+    Q_INVOKABLE void resetAutoCommit();
     Q_INVOKABLE void addLeadIn();
     Q_INVOKABLE void addLeadOut();
     Q_INVOKABLE QString formatTime(int ms) const;
@@ -221,6 +230,7 @@ signals:
     void playingChanged();
     void playbackTimeChanged();
     void followPlayheadChanged();
+    void autoCommitChanged();
     void viewChanged();
     void activeTimesChanged();
     void volumeChanged();
@@ -276,6 +286,8 @@ private:
     int playback_start_ms_ = 0;
     int playback_end_ms_ = 0;
     bool follow_playhead_ = true;
+    bool auto_commit_ = false;
+    int auto_commit_id_ = -1;
     bool playing_ = false;
     /// True while playSelection() runs (Play Line), false for playFrom().
     bool playing_selection_ = false;
@@ -299,5 +311,6 @@ private:
     QTimer playback_timer_;
     agi::signal::Connection commit_connection_;
     agi::signal::Connection follow_option_;
+    agi::signal::Connection auto_commit_option_;
     agi::signal::Connection snap_option_;
 };

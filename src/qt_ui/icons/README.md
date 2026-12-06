@@ -26,6 +26,9 @@ Stage 34 adds 3 unmodified Material Symbols Outlined 24 px icons from the same
 upstream commit for the custom integrated window title bar controls:
 `minimize.svg` (Minimize), `check_box_outline_blank.svg` (Maximize), and
 `filter_none.svg` (Restore, alongside the existing `close.svg`).
+Stage 37 adds 2 unmodified Material Symbols Outlined 24 px icons from the same
+upstream commit: `lyrics.svg` (Kanji Timer, completing 28/28 on the main toolbar)
+and `autorenew.svg` (Audio Auto Commit toggle in the audio transport bar).
 
 `aegisub_app_icon.svg` (and the multi-resolution PNG-compressed
 `aegisub_qt.ico` generated from it for the `aegisub-qt.exe` PE icon resource)

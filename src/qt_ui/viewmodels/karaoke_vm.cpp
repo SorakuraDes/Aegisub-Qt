@@ -136,6 +136,15 @@ KaraokeViewModel::KaraokeViewModel(AssFile *file, SubtitleGridModel *gridModel,
     // model so the grid has rebuilt its row index first.
     if (undoManager)
         connect(undoManager, &UndoManager::restored, this, &KaraokeViewModel::onRestored);
+    if (audio_vm_) {
+        connect(audio_vm_, &AudioViewModel::autoCommitChanged, this, [this] {
+            if (!audio_vm_->autoCommit()) {
+                auto_commit_id_ = -1;
+            } else if (karaoke_mode_ && timing_dirty_) {
+                commitTiming();
+            }
+        });
+    }
     updateFontFromOptions();
     if (config::opt) {
         font_face_connection_ = OPT_SUB("Audio/Karaoke/Font Face", [this] {
@@ -172,6 +181,7 @@ void KaraokeViewModel::updateFontFromOptions() {
 void KaraokeViewModel::setKaraokeMode(bool enabled) {
     if (karaoke_mode_ == enabled)
         return;
+    auto_commit_id_ = -1;
     karaoke_mode_ = enabled;
     // Entering parses the line and pre-splits it at spaces, exactly like the
     // original AudioKaraoke::LoadFromLine. Leaving throws away the draft and
@@ -183,6 +193,7 @@ void KaraokeViewModel::setKaraokeMode(bool enabled) {
 }
 
 void KaraokeViewModel::reloadActiveLine() {
+    auto_commit_id_ = -1;
     AssDialogue *line = activeDialogue();
     const int old_tag = tag_type_;
     if (!line) {
@@ -278,6 +289,7 @@ bool KaraokeViewModel::joinSyllable(int boundaryIndex) {
 }
 
 bool KaraokeViewModel::commitDraft(const char *description) {
+    auto_commit_id_ = -1;
     AssDialogue *line = activeDialogue();
     if (!line || !karaoke_)
         return false;
@@ -374,11 +386,28 @@ bool KaraokeViewModel::moveBoundary(int boundaryIndex, int newTimeMs, bool shift
     }
 
     timing_dirty_ = true;
+    if (audio_vm_ && audio_vm_->autoCommit()) {
+        const std::string text = karaoke_->GetText();
+        if (text != std::string(line->Text)) {
+            line->Text = text;
+            committing_ = true;
+            auto_commit_id_ = aegisub_qt::commit(file_, "karaoke timing", AssFile::COMMIT_DIAG_TEXT,
+                                                 auto_commit_id_, line);
+            committing_ = false;
+            auto_split_pending_ = false;
+            user_split_changed_ = false;
+            timing_dirty_ = false;
+        }
+    }
     rebuildSyllables();
     emit splitChanged();
     emit pendingChanged();
     emit syllablesChanged();
     return true;
+}
+
+void KaraokeViewModel::finishAutoCommitGesture() {
+    auto_commit_id_ = -1;
 }
 
 bool KaraokeViewModel::commitTiming() {
@@ -454,6 +483,7 @@ void KaraokeViewModel::nextSyllable() {
 }
 
 void KaraokeViewModel::handleDocumentReload() {
+    auto_commit_id_ = -1;
     if (karaoke_mode_)
         reloadActiveLine();
     else {
@@ -483,6 +513,7 @@ void KaraokeViewModel::onFileCommitted(int type, const AssDialogue *line) {
 }
 
 void KaraokeViewModel::onRestored() {
+    auto_commit_id_ = -1;
     QTimer::singleShot(0, this, [this] {
         if (karaoke_mode_)
             reloadActiveLine();

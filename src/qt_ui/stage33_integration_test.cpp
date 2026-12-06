@@ -115,7 +115,7 @@ int runStage33IntegrationTest(QQmlApplicationEngine &engine) {
     QTest::qWait(80);
     QCoreApplication::processEvents();
 
-    // 1. Verify 27 buttons and 6 separators exist in exact default_toolbar.json order,
+    // 1. Verify 28 buttons and 6 separators exist in exact default_toolbar.json order,
     // with zero broken icon resources and no consecutive separators.
     auto *toolbar = visualItem(window->contentItem(), QStringLiteral("mainToolbar"));
     auto *flick = visualItem(window->contentItem(), QStringLiteral("mainToolbarFlickable"));
@@ -147,6 +147,7 @@ int runStage33IntegrationTest(QQmlApplicationEngine &engine) {
         QStringLiteral("tool/translation_assistant"),
         QStringLiteral("tool/resampleres"),
         QStringLiteral("tool/time/postprocess"),
+        QStringLiteral("tool/time/kanji"),
         QStringLiteral("subtitle/spellcheck"),
         QStringLiteral("app/options"),
         QStringLiteral("grid/tag/cycle_hiding"),
@@ -156,7 +157,7 @@ int runStage33IntegrationTest(QQmlApplicationEngine &engine) {
     QList<QQuickItem *> separators;
     collectItemsByPrefix(toolbar, QStringLiteral("toolbarButton/"), buttons);
     collectItemsByPrefix(toolbar, QStringLiteral("mainToolbarSeparator/"), separators);
-    CHECK(buttons.size() == 27, "expected 27 toolbar buttons, got:" << buttons.size());
+    CHECK(buttons.size() == 28, "expected 28 toolbar buttons, got:" << buttons.size());
     CHECK(separators.size() == 6, "expected 6 toolbar separators, got:" << separators.size());
 
     qreal prevX = -1.0;
@@ -197,7 +198,7 @@ int runStage33IntegrationTest(QQmlApplicationEngine &engine) {
         sepIndices.append(idx);
     }
     std::sort(sepIndices.begin(), sepIndices.end());
-    CHECK(sepIndices == QList<int>({3, 9, 16, 21, 23, 30}), "unexpected separator positions:" << sepIndices);
+    CHECK(sepIndices == QList<int>({3, 9, 16, 21, 23, 31}), "unexpected separator positions:" << sepIndices);
 
     // 2. Verify Validate / enabled states (clean vs dirty, no video vs video vs detached vs keyframes).
     const auto btn = [&](const char *cmd) {

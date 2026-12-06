@@ -591,6 +591,24 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
                    traditional ? QStringLiteral("無效的輸出影格率。") : QStringLiteral("无效的输出帧率。"));
         addQtLabel("No variable framerate timecodes are loaded.",
                    traditional ? QStringLiteral("未載入可變影格率時間碼。") : QStringLiteral("未加载可变帧率时间码。"));
+        addQtLabel("Open the Kanji timer copier",
+                   traditional ? QStringLiteral("打開漢字計時器") : QStringLiteral("打开汉字计时器"));
+        addQtLabel("Select style...",
+                   traditional ? QStringLiteral("選擇樣式…") : QStringLiteral("选择样式…"));
+        addQtLabel("Press Start! to begin matching.",
+                   traditional ? QStringLiteral("點擊「開始！」開始配對。") : QStringLiteral("点击“开始！”开始配对。"));
+        addQtLabel("Queued lines:",
+                   traditional ? QStringLiteral("待提交行數：") : QStringLiteral("待提交行数："));
+        addQtLabel("No matching line pairs found.",
+                   traditional ? QStringLiteral("未找到可配對的字幕行。") : QStringLiteral("未找到可配对的字幕行。"));
+        addQtLabel("No more matching lines.",
+                   traditional ? QStringLiteral("沒有更多可配對的字幕行。") : QStringLiteral("没有更多可配对的字幕行。"));
+        addQtLabel("Text",
+                   traditional ? QStringLiteral("文字") : QStringLiteral("文本"));
+        addQtLabel("Source: ",
+                   traditional ? QStringLiteral("來源：") : QStringLiteral("源："));
+        addQtLabel("Dest: ",
+                   traditional ? QStringLiteral("目標：") : QStringLiteral("目标："));
     }
     catalog = std::move(next);
     return true;

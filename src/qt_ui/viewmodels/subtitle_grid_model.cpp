@@ -12,6 +12,7 @@
 #include "../commit_bridge.h"
 
 #include "../../ass_dialogue.h"
+#include "../../ass_karaoke.h"
 
 #include <libaegisub/ass/time.h>
 #include <libaegisub/character_count.h>
@@ -1759,6 +1760,52 @@ void SubtitleGridModel::joinSelectedRowsAsKaraoke() {
     first->End = end;
     aegisub_qt::commit(file_, "join as karaoke", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
     selectDialogues({first}, first);
+}
+
+void SubtitleGridModel::splitSelectedRowsByKaraoke() {
+    const auto selected = sortedSelectedRows();
+    if (!file_ || selected.isEmpty())
+        return;
+
+    std::vector<AssDialogue *> targets;
+    targets.reserve(size_t(selected.size()));
+    for (const int row : selected) {
+        if (auto *line = dialogueAt(row))
+            targets.push_back(line);
+    }
+    if (targets.empty())
+        return;
+
+    AssKaraoke kara;
+    QSet<AssDialogue *> new_sel;
+    AssDialogue *first_new = nullptr;
+    std::vector<std::unique_ptr<AssDialogue>> to_delete;
+
+    for (auto *line : targets) {
+        kara.SetLine(line);
+        if (kara.size() < 2)
+            continue;
+
+        for (auto const &syl : kara) {
+            auto *new_line = new AssDialogue(*line);
+            new_line->Start = syl.start_time;
+            new_line->End = syl.start_time + syl.duration;
+            new_line->Text = syl.GetText(false);
+            file_->Events.insert(file_->Events.iterator_to(*line), *new_line);
+            new_sel.insert(new_line);
+            if (!first_new)
+                first_new = new_line;
+        }
+
+        file_->Events.erase(file_->Events.iterator_to(*line));
+        to_delete.emplace_back(line);
+    }
+
+    if (to_delete.empty())
+        return;
+
+    aegisub_qt::commit(file_, "splitting", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
+    selectDialogues(new_sel, first_new, first_new);
 }
 
 namespace {

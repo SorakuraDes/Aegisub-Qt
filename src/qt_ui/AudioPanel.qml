@@ -253,6 +253,21 @@ Item {
                         onToggled: audioVM.followPlayhead = checked
                     }
                     AudioTool {
+                        objectName: "audioAutoCommitToggle"
+                        icon.source: "qrc:/icons/autorenew.svg"
+                        text: i18n.t("Automatically commit all changes")
+                        actionDescription: {
+                            hotkeyVM.revision
+                            const base = i18n.t("Automatically commit all changes")
+                            const keys = hotkeyVM.tooltipShortcut("audio/opt/autocommit", "Audio")
+                            return keys.length > 0 ? base + " (" + keys + ")" : base
+                        }
+                        checkable: true
+                        checked: audioVM.autoCommit
+                        enabled: true
+                        onToggled: audioVM.autoCommit = checked
+                    }
+                    AudioTool {
                         objectName: "audioKaraokeToggle"
                         icon.source: "qrc:/icons/music_note.svg"
                         text: i18n.t("Karaoke")

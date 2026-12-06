@@ -19,8 +19,7 @@ Rectangle {
     Accessible.role: Accessible.ToolBar
     Accessible.name: i18n.t("Main toolbar")
 
-    // Exact order of src/libresrc/default_toolbar.json "main" (skipping the
-    // unported tool/time/kanji command per upstream Toolbar::Populate rules).
+    // Exact order of src/libresrc/default_toolbar.json "main" (28/28 commands).
     readonly property var toolbarItems: [
         { command: "subtitle/new", icon: "note_add", help: "New subtitles", hotkeyContext: "Default" },
         { command: "subtitle/open", icon: "folder_open", help: "Open a subtitles file", hotkeyContext: "Default" },
@@ -51,6 +50,7 @@ Rectangle {
         { command: "tool/translation_assistant", icon: "translate", help: "Open translation assistant", hotkeyContext: "Default" },
         { command: "tool/resampleres", icon: "aspect_ratio", help: "Resample subtitles to maintain their current appearance at a different script resolution", hotkeyContext: "Default" },
         { command: "tool/time/postprocess", icon: "timer", help: "Post-process the subtitle timing to add lead-ins and lead-outs, snap timing to scene changes, etc.", hotkeyContext: "Default" },
+        { command: "tool/time/kanji", icon: "lyrics", help: "Open the Kanji timer copier", hotkeyContext: "Default" },
         { command: "subtitle/spellcheck", icon: "spellcheck", help: "Open spell checker", hotkeyContext: "Default" },
         { separator: true },
         { command: "app/options", icon: "settings", help: "Configure Aegisub", hotkeyContext: "Default" },

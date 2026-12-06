@@ -154,6 +154,7 @@ public:
     Q_INVOKABLE void splitAtVideoFrame(bool keepBefore);
     Q_INVOKABLE void joinSelectedRows(bool concatenate);
     void joinSelectedRowsAsKaraoke();
+    void splitSelectedRowsByKaraoke();
     void recombineSelectedRows();
     Q_INVOKABLE void snapToVideo(bool start);
     /// Snap every selected line to [startMs, endMs] (Timing -> Snap to Scene).

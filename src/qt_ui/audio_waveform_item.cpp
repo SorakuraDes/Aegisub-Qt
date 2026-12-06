@@ -769,6 +769,8 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 
     event->accept();
     setKeepMouseGrab(true);
+    if (vm_->autoCommit())
+        vm_->autoCommitLineTiming(preview_start_ms_, preview_end_ms_, false);
     update();
 }
 
@@ -819,6 +821,8 @@ void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
         preview_start_ms_ = shifted_start;
         preview_end_ms_ = shifted_start + length;
 
+        if (vm_->autoCommit())
+            vm_->autoCommitLineTiming(preview_start_ms_, preview_end_ms_, false);
         event->accept();
         update();
         return;
@@ -837,6 +841,8 @@ void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
     dragged_ms_ = ms;
     updatePreviewFromMarkers();
 
+    if (vm_->autoCommit())
+        vm_->autoCommitLineTiming(preview_start_ms_, preview_end_ms_, false);
     event->accept();
     update();
 }
@@ -857,9 +863,13 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
         resetDrag();
         event->accept();
         update();
-        // The drag only previewed the draft; one release = one commit = one undo.
-        if (karaoke)
+        // The drag only previewed the draft unless auto-commit is active;
+        // commitTiming() flushes manual drafts and finishAutoCommitGesture()
+        // closes the coalescing window.
+        if (karaoke) {
             karaoke->commitTiming();
+            karaoke->finishAutoCommitGesture();
+        }
         updateHoverCursor(event->position().x(), event->modifiers());
         return;
     }
@@ -871,7 +881,10 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
     update();
 
     // One gesture = one commit = one undo step.
-    vm_->commitLineTiming(start, end);
+    if (vm_->autoCommit())
+        vm_->autoCommitLineTiming(start, end, true);
+    else
+        vm_->commitLineTiming(start, end);
     updateHoverCursor(event->position().x(), event->modifiers());
 }
 
@@ -881,6 +894,10 @@ void AudioWaveformItem::mouseUngrabEvent() {
         unsetCursor();
         update();
     }
+    if (vm_)
+        vm_->resetAutoCommit();
+    if (karaoke_)
+        karaoke_->finishAutoCommitGesture();
     QQuickPaintedItem::mouseUngrabEvent();
 }
 

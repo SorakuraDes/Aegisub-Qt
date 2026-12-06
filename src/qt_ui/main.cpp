@@ -16,6 +16,7 @@
 #include "viewmodels/app_info_vm.h"
 #include "viewmodels/audio_vm.h"
 #include "viewmodels/karaoke_vm.h"
+#include "viewmodels/kanji_timer_vm.h"
 #include "viewmodels/document_vm.h"
 #include "viewmodels/edit_box_vm.h"
 #include "viewmodels/preferences_vm.h"
@@ -169,6 +170,7 @@ int runStage35AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage35BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage36AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage36BIntegrationTest(QQmlApplicationEngine &engine);
+int runStage37IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -222,6 +224,7 @@ int main(int argc, char *argv[]) {
     bool stage35BTest = false;
     bool stage36ATest = false;
     bool stage36BTest = false;
+    bool stage37Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -269,6 +272,7 @@ int main(int argc, char *argv[]) {
         stage35BTest |= QByteArray(argv[i]) == "--stage35b";
         stage36ATest |= QByteArray(argv[i]) == "--stage36a";
         stage36BTest |= QByteArray(argv[i]) == "--stage36b";
+        stage37Test |= QByteArray(argv[i]) == "--stage37";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -359,6 +363,8 @@ int main(int argc, char *argv[]) {
     // Stage 19B: karaoke split/timing view model. It shares the wx-free
     // AssKaraoke parser and auditions syllables through AudioViewModel.
     KaraokeViewModel karaokeVM(&script, &gridModel, &audioVM, &undoManager);
+    KanjiTimerViewModel kanjiTimerVM(&script);
+    QObject::connect(&undoManager, &UndoManager::restored, &kanjiTimerVM, &KanjiTimerViewModel::open);
     MruViewModel mruVM;
     LogViewModel logVM;
     aegisub_qt::automation::AutomationViewModel automationVM(script, gridModel, documentVM, videoVM, audioVM, i18n, &editBoxVM);
@@ -424,6 +430,8 @@ int main(int argc, char *argv[]) {
                      &audioVM, &AudioViewModel::handleDocumentReload);
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &karaokeVM, &KaraokeViewModel::handleDocumentReload);
+    QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
+                     &kanjiTimerVM, &KanjiTimerViewModel::open);
     // The edit box recaptures the Show Original reference for the new document.
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &editBoxVM, &EditBoxViewModel::handleDocumentReload);
@@ -498,6 +506,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("visualToolsVM", &visualToolsVM);
     engine.rootContext()->setContextProperty("audioVM", &audioVM);
     engine.rootContext()->setContextProperty("karaokeVM", &karaokeVM);
+    engine.rootContext()->setContextProperty("kanjiTimerVM", &kanjiTimerVM);
     engine.rootContext()->setContextProperty("shiftTimesVM", &shiftTimesVM);
     engine.rootContext()->setContextProperty("resampleVM", &resampleVM);
 
@@ -628,6 +637,7 @@ int main(int argc, char *argv[]) {
     if (stage35BTest) return runStage35BIntegrationTest(engine);
     if (stage36ATest) return runStage36AIntegrationTest(engine);
     if (stage36BTest) return runStage36BIntegrationTest(engine);
+    if (stage37Test) return runStage37IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

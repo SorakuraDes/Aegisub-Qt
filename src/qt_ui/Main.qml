@@ -357,6 +357,7 @@ ApplicationWindow {
     function closeChildWindows() {
         returnVideoToMain(false, false)
         resampleDialog.close()
+        kanjiTimerDialog.close()
         resolutionMismatchDialog.close()
         jumpDialog.close()
         detailsDialog.close()
@@ -639,6 +640,7 @@ ApplicationWindow {
         case "tool/line/select": mainWindow.openSelectLines(); break
         case "time/shift": mainWindow.openShiftTimes(); break
         case "tool/time/postprocess": timingProcessorDialog.openDialog(); break
+        case "tool/time/kanji": kanjiTimerDialog.openDialog(); break
         case "time/align": alignVideoDialog.openDialog(); break
         case "video/open": videoDialog.open(); break
         case "video/open/dummy": dummyVideoDialog.openDialog(); break
@@ -845,6 +847,7 @@ ApplicationWindow {
                 CommandMenuItem { objectName: "joinAsKaraokeMenuItem"; text: i18n.t("As Karaoke"); enabled: mainWindow.canJoin; commandId: "edit/line/join/as_karaoke"}
             }
             CommandMenuItem { objectName: "recombineLinesMenuItem"; text: i18n.t("Recombine Lines"); enabled: mainWindow.canJoin; commandId: "edit/line/recombine" }
+            CommandMenuItem { objectName: "splitByKaraokeMenuItem"; text: i18n.t("Split Lines (by karaoke)"); enabled: mainWindow.hasSelection; commandId: "edit/line/split/by_karaoke" }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Open all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/open_all"}
             CommandMenuItem { text: i18n.t("Close all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/close_all"}
@@ -885,6 +888,7 @@ ApplicationWindow {
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Shift Times..."); commandId: "time/shift"}
             CommandMenuItem { text: i18n.t("Timing Post-Processor..."); commandId: "tool/time/postprocess" }
+            CommandMenuItem { objectName: "kanjiTimerMenuItem"; text: i18n.t("Kanji Timer..."); commandId: "tool/time/kanji" }
             CommandMenuItem {
                 objectName: "alignVideoMenuItem"
                 text: i18n.t("Align to Video by Key Point...")
@@ -1127,10 +1131,14 @@ ApplicationWindow {
     TranslationAssistantDialog { id: translationAssistantDialog; transientParent: mainWindow }
     SpellCheckerDialog { id: spellCheckerDialog; transientParent: mainWindow }
     TimingProcessorDialog { id: timingProcessorDialog; transientParent: mainWindow }
+    KanjiTimerDialog { id: kanjiTimerDialog; transientParent: mainWindow }
     AlignVideoDialog { id: alignVideoDialog; transientParent: mainWindow }
     Connections {
         target: documentVM
-        function onDocumentReloaded() { if (spellCheckerDialog.visible) spellCheckerDialog.close() }
+        function onDocumentReloaded() {
+            if (spellCheckerDialog.visible) spellCheckerDialog.close()
+            if (kanjiTimerDialog.visible) kanjiTimerDialog.close()
+        }
     }
     Connections {
         target: spellCheckerVM

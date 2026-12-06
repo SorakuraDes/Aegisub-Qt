@@ -35,6 +35,7 @@
     <file>FontFamilyComboBox.qml</file>
     <file>StyleSelectionList.qml</file>
     <file>ShiftTimesDialog.qml</file>
+    <file>KanjiTimerDialog.qml</file>
     <file>SelectLinesDialog.qml</file>
     <file>PasteOverDialog.qml</file>
     <file>AttachmentsDialog.qml</file>
@@ -55,6 +56,7 @@
     <file>icons/align_horizontal_right.svg</file>
     <file>icons/aspect_ratio.svg</file>
     <file>icons/attach_file.svg</file>
+    <file>icons/autorenew.svg</file>
     <file>icons/brush.svg</file>
     <file>icons/center_focus_strong.svg</file>
     <file>icons/check_box_outline_blank.svg</file>
@@ -74,6 +76,7 @@
     <file>icons/font_download.svg</file>
     <file>icons/graphic_eq.svg</file>
     <file>icons/last_page.svg</file>
+    <file>icons/lyrics.svg</file>
     <file>icons/minimize.svg</file>
     <file>icons/movie.svg</file>
     <file>icons/music_note.svg</file>

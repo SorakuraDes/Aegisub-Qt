@@ -72,9 +72,13 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
 {
     if (config::opt) {
         follow_playhead_ = OPT_GET("Audio/Lock Scroll on Cursor")->GetBool();
+        auto_commit_ = OPT_GET("Audio/Auto/Commit")->GetBool();
         snap_to_keyframes_ = OPT_GET("Audio/Snap/Enable")->GetBool();
         follow_option_ = OPT_SUB("Audio/Lock Scroll on Cursor", [this] {
             setFollowPlayhead(OPT_GET("Audio/Lock Scroll on Cursor")->GetBool());
+        });
+        auto_commit_option_ = OPT_SUB("Audio/Auto/Commit", [this] {
+            setAutoCommit(OPT_GET("Audio/Auto/Commit")->GetBool());
         });
         snap_option_ = OPT_SUB("Audio/Snap/Enable", [this] {
             setSnapToKeyframes(OPT_GET("Audio/Snap/Enable")->GetBool());
@@ -251,6 +255,19 @@ void AudioViewModel::setFollowPlayhead(bool enabled) {
     if (advanceViewForPlayhead())
         emit viewChanged();
     emit followPlayheadChanged();
+}
+
+void AudioViewModel::setAutoCommit(bool enabled) {
+    if (config::opt && OPT_GET("Audio/Auto/Commit")->GetBool() != enabled) {
+        OPT_SET("Audio/Auto/Commit")->SetBool(enabled);
+        aegisub_qt::FlushOptions();
+        return;
+    }
+    if (auto_commit_ == enabled)
+        return;
+    auto_commit_ = enabled;
+    auto_commit_id_ = -1;
+    emit autoCommitChanged();
 }
 
 bool AudioViewModel::snapToKeyframes() const { return snap_to_keyframes_; }
@@ -793,6 +810,7 @@ void AudioViewModel::centerOnActiveLine() {
 }
 
 void AudioViewModel::commitLineTiming(int new_start_ms, int new_end_ms) {
+    auto_commit_id_ = -1;
     if (!file_ || !grid_model_)
         return;
 
@@ -823,6 +841,43 @@ void AudioViewModel::commitLineTiming(int new_start_ms, int new_end_ms) {
     active_end_ms_ = end;
     emit activeTimesChanged();
     emit viewChanged();
+}
+
+void AudioViewModel::autoCommitLineTiming(int new_start_ms, int new_end_ms, bool finalize) {
+    if (!auto_commit_ || !file_ || !grid_model_) {
+        if (finalize)
+            auto_commit_id_ = -1;
+        return;
+    }
+
+    AssDialogue *line = grid_model_->getActiveDialogue();
+    if (!line) {
+        if (finalize)
+            auto_commit_id_ = -1;
+        return;
+    }
+
+    const int start = static_cast<int>(agi::Time(std::max(0, new_start_ms)));
+    const int end = static_cast<int>(agi::Time(std::max(start, new_end_ms)));
+    if (start != static_cast<int>(line->Start) || end != static_cast<int>(line->End)) {
+        if (playing_)
+            stopPlayback();
+        line->Start = start;
+        line->End = end;
+        auto_commit_id_ = aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME,
+                                             auto_commit_id_, line);
+        active_start_ms_ = start;
+        active_end_ms_ = end;
+        emit activeTimesChanged();
+        emit viewChanged();
+    }
+
+    if (finalize)
+        auto_commit_id_ = -1;
+}
+
+void AudioViewModel::resetAutoCommit() {
+    auto_commit_id_ = -1;
 }
 
 void AudioViewModel::addLeadIn() { applyLead(true); }
@@ -913,6 +968,7 @@ int AudioViewModel::sampleToMs(int64_t sample) const {
 }
 
 void AudioViewModel::handleDocumentReload() {
+    auto_commit_id_ = -1;
     refreshActiveTimes();
     if (hasAudio())
         centerOnActiveLine();
@@ -1028,6 +1084,7 @@ void AudioViewModel::onFileCommitted(int, const AssDialogue *) {
 }
 
 void AudioViewModel::onRestored() {
+    auto_commit_id_ = -1;
     // Undo/redo swapped the whole AssFile; defer until the grid has rebuilt its
     // row index (same pattern as EditBoxViewModel).
     QTimer::singleShot(0, this, [this] {
@@ -1038,6 +1095,7 @@ void AudioViewModel::onRestored() {
 }
 
 void AudioViewModel::onActiveRowChanged() {
+    auto_commit_id_ = -1;
     if (playing_)
         stopPlayback();
 

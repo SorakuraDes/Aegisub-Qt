@@ -55,6 +55,7 @@
     command("edit/line/join/concatenate", "Default", [&] { gridModel.joinSelectedRows(true); }, [&] { return gridModel.selectionCount() >= 2; });
     command("edit/line/join/as_karaoke", "Default", [&] { gridModel.joinSelectedRowsAsKaraoke(); }, [&] { return gridModel.selectionCount() >= 2; });
     command("edit/line/recombine", "Default", [&] { gridModel.recombineSelectedRows(); }, [&] { return gridModel.selectionCount() >= 2; });
+    command("edit/line/split/by_karaoke", "Default", [&] { gridModel.splitSelectedRowsByKaraoke(); }, [&] { return gridModel.selectionCount() > 0; });
     command("audio/save/clip", "Default", [main] { showCommandUi(main, "audio/save/clip"); },
             [&] { return audioVM.hasAudio() && gridModel.selectionCount() > 0; });
     command("edit/line/join/keep_first", "Default", [&] { gridModel.joinSelectedRows(false); }, [&] { return gridModel.selectionCount() >= 2; });
@@ -72,6 +73,7 @@
             [&] { return videoVM.hasVideo(); });
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
     command("tool/time/postprocess", "Default", [main] { showCommandUi(main, "tool/time/postprocess"); });
+    command("tool/time/kanji", "Default", [main] { showCommandUi(main, "tool/time/kanji"); });
     command("time/align", "Subtitle Grid", [main] { showCommandUi(main, "time/align"); },
             [&] { return videoVM.hasVideo() && gridModel.dialogueAt(gridModel.activeRow()); });
     command("time/snap/start_video", "Default", [&] { gridModel.snapToVideo(true); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
@@ -115,6 +117,7 @@
     // auditions the current syllable, R plays the whole line, Enter/G commits.
     command("audio/commit", "Audio", [&] { karaokeVM.commitTiming(); },
             [&] { return karaokeVM.karaokeMode(); });
+    command("audio/opt/autocommit", "Audio", [&] { audioVM.setAutoCommit(!audioVM.autoCommit()); });
     command("time/prev", "Audio", [&] { karaokeVM.prevSyllable(); },
             [&] { return karaokeVM.karaokeMode(); });
     command("time/next", "Audio", [&] { karaokeVM.nextSyllable(); },

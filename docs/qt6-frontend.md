@@ -6,6 +6,23 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 37：卡拉 OK 进阶闭环（`edit/line/split/by_karaoke` + `Audio/Auto/Commit` + `Kanji Timer`）
+
+基线：Stage 36B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **`edit/line/split/by_karaoke`（按卡拉 OK 音节拆分行）**：
+  - [subtitle_grid_model.h](../src/qt_ui/viewmodels/subtitle_grid_model.h) / [subtitle_grid_model.cpp](../src/qt_ui/viewmodels/subtitle_grid_model.cpp) 新增 `splitSelectedRowsByKaraoke()`：复用 `AssKaraoke::SetLine()` 与 `Syllable::GetText(false)`，按每个音节计算独立 `Start` / `End`、保留行首与音节内非卡拉 OK 覆写标签、以单次 `AssFile::Commit(..., COMMIT_DIAG_ADDREM | COMMIT_DIAG_FULL)` 提交（一步 Ctrl+Z 撤销），并将选区更新为拆分出的全部新行。
+  - 在 [Main.qml](../src/qt_ui/Main.qml) 顶层 `Subtitle` 菜单、`recombine` 之后按原版 `default_menu.json` 顺序接入 `Split Lines (by karaoke)`，并在 [hotkey_commands.inc](../src/qt_ui/hotkey_commands.inc)、[hotkey_labels.inc](../src/qt_ui/hotkey_labels.inc) 与 [stage15b_integration_test.cpp](../src/qt_ui/stage15b_integration_test.cpp) 注册/校验本地化与快捷键。
+- **`Audio/Auto/Commit`（音频自动提交开关）**：
+  - [preferences_vm.cpp](../src/qt_ui/viewmodels/preferences_vm.cpp) 将 `Audio/Auto/Commit` 纳入通用设置持久化、`config.json` 与恢复默认；[audio_vm.h](../src/qt_ui/viewmodels/audio_vm.h) / [audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp)、[karaoke_vm.h](../src/qt_ui/viewmodels/karaoke_vm.h) / [karaoke_vm.cpp](../src/qt_ui/viewmodels/karaoke_vm.cpp) 与 [audio_waveform_item.cpp](../src/qt_ui/audio_waveform_item.cpp) 接入真实消费者：开启时拖拽音频起止边界或卡拉 OK 音节边界实时使用固定 Undo coalesce ID 提交文档（松手定稿后生成单步撤销），关闭时保留手动/松手提交与草稿模式语义。
+  - [AudioPanel.qml](../src/qt_ui/AudioPanel.qml) 音频传输栏新增 `audioAutoCommitToggle`（官方 Material Symbols `autorenew.svg`），并在 [hotkey_commands.inc](../src/qt_ui/hotkey_commands.inc) / [hotkey_labels.inc](../src/qt_ui/hotkey_labels.inc) 注册 `audio/opt/autocommit`。
+- **`Kanji Timer`（`tool/time/kanji`，主工具栏 28/28 = 100%）**：
+  - 新增 [kanji_timer_vm.h](../src/qt_ui/viewmodels/kanji_timer_vm.h) / [kanji_timer_vm.cpp](../src/qt_ui/viewmodels/kanji_timer_vm.cpp) 与 [KanjiTimerDialog.qml](../src/qt_ui/KanjiTimerDialog.qml)（对齐 `src/dialog_kara_timing_copy.cpp`）：支持 Source/Destination Style 配对、`AssKaraoke` 源音节与 Unicode 字素簇（`boost::locale::boundary`）切分、`agi::auto_match_karaoke` 汉字插值（持久化 `Tool/Kanji Timer/Interpolation`）、手动增减源/目标选区长度（键盘 `Up`/`Down`/`Left`/`Right`/`Enter`/`Backspace`）、`Link` / `Unlink` / `Skip Source Line` / `Skip Dest Line` / `Go Back a Line` / `Accept Line`、保留目标行样式与 `\k`/`\kf`/`\ko` 标签风格，以及点击 `OK` 单次批量提交与一步撤销。
+  - 下载官方 Google Material Symbols Outlined 24px（上游 commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`）[lyrics.svg](../src/qt_ui/icons/lyrics.svg) 与 [autorenew.svg](../src/qt_ui/icons/autorenew.svg)，注册至 [resources.qrc](../src/qt_ui/resources.qrc) 与 [src/qt_ui/icons/README.md](../src/qt_ui/icons/README.md)；在 [Main.qml](../src/qt_ui/Main.qml) `Timing` 菜单、[MainToolbar.qml](../src/qt_ui/MainToolbar.qml)、[main.cpp](../src/qt_ui/main.cpp)、[translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp) 与 [stage33_integration_test.cpp](../src/qt_ui/stage33_integration_test.cpp) 接入 `tool/time/kanji`，主工具栏达成 **28/28 = 100%**，顶层菜单达 **115/119**。
+- **测试、构建、视觉自检与零 wx 审计**：
+  - 新增 [stage37_integration_test.cpp](../src/qt_ui/stage37_integration_test.cpp) 并注册到 [main.cpp](../src/qt_ui/main.cpp) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage37-kanji-karaoke`，`--stage37`），覆盖 `edit/line/split/by_karaoke`、`Audio/Auto/Commit`（开关差异 + `config.json` 持久化）、`Kanji Timer`（配对/插值/手动调整/跳过/回退/批量提交与一步 Undo）及主工具栏 `28/28` 零断链渲染；产出 `kanji-timer-{en_US,zh_CN}-{light,dark}.png` 4 张截图（[.build-tools/stage37/](../.build-tools/stage37/)）自检排版清晰、无截断与高对比度。
+  - Qt 单目标与全量双轨构建均 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **36/36 PASS**（[qt-tests.log](../.build-tools/stage37/qt-tests.log)）；全量零 wx 审计（[wx-audit.log](../.build-tools/stage37/wx-audit.log)）覆盖 **165/165** 个 Qt 编译单元与有效依赖记录、wx 头/宏/PCH、`0/8` `libwx*.a` 及 `5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）。
+
 ## Stage 36B：Automation 4 缺失 Lua API 补全
 
 基线：Stage 36A 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
@@ -949,7 +966,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 ## 6. 已知限制（下一步工作）
 
 - **设置页对齐**：原版 157 项中，31A/31B/31C-1/31C-2/31C-3/31C-4（121 项）与 Stage 33（2 项工具栏设置）已完成全部 **123** 项适用设置（当前 `HAVE 123 / UI 0 / P1 0 / P2 0 / NA 34`）；剩余 34 项对当前单 provider/Qt 架构不适用或为原版死项。逐项清单与记录见 [preferences-parity.md](preferences-parity.md)。
-- **缺失的原版菜单命令（6/119）**：原版 `default_menu.json` 顶层 `main` 菜单共 119 个命令条目（另有上下文/工具栏条目），Stage 33 接入 `app/toggle/toolbar`、Stage 35A 补挂 `edit/line/join/as_karaoke` 与 `edit/line/recombine` 后，顶层菜单已接入 **113/119**（91/91 默认热键全覆盖），尚缺 `app/new_window`、`app/updates`、`audio/open/blank`、`audio/open/noise`、`edit/line/split/by_karaoke`、`tool/time/kanji`。
+- **缺失的原版菜单命令（4/119）**：原版 `default_menu.json` 顶层 `main` 菜单共 119 个命令条目（另有上下文/工具栏条目），Stage 33 接入 `app/toggle/toolbar`、Stage 35A 补挂 `edit/line/join/as_karaoke` 与 `edit/line/recombine`、Stage 37 补齐 `edit/line/split/by_karaoke` 与 `tool/time/kanji` 后，顶层菜单已接入 **115/119**（91/91 默认热键全覆盖），尚缺 `app/new_window`、`app/updates`、`audio/open/blank`、`audio/open/noise`。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
 - **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style、多选 `<multiple>`、完整语法高亮/背景色覆盖、Call Tips、时间框覆盖输入以及排版快捷按钮栏（`\b`/`\i`/`\u`/`\s`、`\fn`/`\fs`、`\1c`–`\4c`）已补齐；仍没有原版的时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典，边距钳制为 `0..9999`（比 wx 窄），`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）。
@@ -966,7 +983,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
 - **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；自动滚动跟随播放头（Follow Playhead）、31A/31B 的拖拽/线宽/颜色/开关选项以及 31C-1 的非活动行边界、`Maximum + Average` 波形样式、悬停自动聚焦与秒线自定义颜色均已接通；播放只支持活动行区间，没有循环播放与速率控制；波形/频谱配色方案跟随 Monet 主题（不提供原版静态预设）。
 - **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3），并已接入 `time/lead/in`、`time/lead/out` 与单帧步进试听（`Audio/Plays When Stepping Video`，Stage 31C-1）；但仍没有音视频偏移调节及「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
-- **Karaoke 打轴（Stage 19B）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；`Audio/Auto/Commit` 自动提交开关、按音节拆分行（`edit/line/split/by_karaoke`）与 Kanji Timer（`tool/time/kanji`）未接；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
+- **Karaoke 打轴（Stage 19B / 37）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；Stage 37 已补齐 `Audio/Auto/Commit` 自动提交开关、按音节拆分行（`edit/line/split/by_karaoke`）与 Kanji Timer（`tool/time/kanji`）；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
 - **纯 Qt 多轨选轨（Stage 11B）限制**：只对 ffms2 能枚举出多轨的容器生效（AVI/MKV/MKS/MP4 等）；每次 open 会多做一次轻量 `FFMS_Indexer` probe（只读头，成本低）；Stage 35A 已补齐命令行多位置文件按扩展名自动分派（字幕/视频/音频/时间码/关键帧），与 `--video`/`--audio` 及开视频自动加载音轨一样固定选第一条，暂不支持 `--audio-track N` 之类的参数；`Audio → Select Audio Track...` 会在当前文件上重新 probe 并重开（会停止播放、重解码/波形，不保留播放位置）；取消选轨会保留原来已打开的文件和面板状态，但不会把"已关闭的旧文件"恢复回来；选轨结果没有持久化（关闭/重开文件会回到第一条）；多轨标签只在音频面板较宽（>620px）时显示。
 - **关键帧显示/吸附（Stage 11B）限制**：关键帧完全来自 `VideoProvider::GetKeyFrames()`——Dummy 视频没有关键帧（紫线与吸附自然不可用），部分容器/编码没有关键帧信息时同样为空；不提供"按帧吸附"或"吸附到帧边界"，只吸附关键帧；吸附开关、距离（`Audio/Snap/Enable`、`Audio/Snap/Distance`）与对话/卡拉 OK 模式关键帧显示开关已接入设置页，按住 `Shift` 可临时禁用吸附；关键帧只影响 Start/End 手动打轴，不影响视频跳转/定位逻辑；全关键帧素材（如未压缩 AVI）在波形上会呈现密集紫线（技术上是正确的，未做密度过滤）。
 - **Shift Times（Stage 11A）限制**：只平移 Start/End（不动样式/文本/图层），没有原版的 `shift_history.json`（最近 50 条历史）；没有预览/试算；时间输入按厘秒取整（`agi::Time` 的 int 转换），亚厘秒会丢；`Selection onward` 以首个选中行起算（无选中时用活动行），与原版「从第一个命中行往后全部行」一致；帧模式完全依赖已打开视频的帧率/时间戳映射（VFR 用 `FrameAtTime`/`TimeAtFrame` 的 START/END 语义），没有视频时该选项禁用；`Apply` 不关闭窗口（原版 Apply 即关窗），可连续调整多次，每次都是一条独立 Undo。
@@ -1001,11 +1018,11 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
    - 已接入 `agi::GetCalltip` 光标处标签提示（`App/Call Tips`）与时间框覆盖输入模式（`Subtitle/Time Edit/Insert Mode`）。
 7. **字幕网格交互与大文件性能**
    - 支持鼠标拖拽框选、表头点击排序、跨行拖动；将增删行从全量 `beginResetModel` 改为局部 `beginInsertRows` / `beginRemoveRows`（或区间刷新），降低长剧本重绘开销。
-8. **卡拉 OK 进阶工具**
-   - 接入按卡拉 OK 音节拆分行（`edit/line/split/by_karaoke`）、**Kanji Timer**（`tool/time/kanji`）以及 `Audio/Auto/Commit` 自动提交开关。
+8. **卡拉 OK 进阶工具（已完成，Stage 37）**
+   - 已接入按卡拉 OK 音节拆分行（`edit/line/split/by_karaoke`）、**Kanji Timer**（`tool/time/kanji`，达成主工具栏 28/28 = 100%）以及 `Audio/Auto/Commit` 自动提交开关。
 9. **视频视觉工具高级模式**
    - 补齐 Rotate XY `\org` 原点手柄、Vector Clip 手绘/平滑手绘/框选子工具、Perspective `nofax/keep` 与外部平面模式。
-10. **主工具栏与工作区入口（大部分已完成：Stage 33 / 34 / 35A）**
+10. **主工具栏与工作区入口（已完成主工具栏 28/28：Stage 33 / 34 / 35A / 37）**
     - Stage 33 已补齐主窗口顶部可开关工具栏（`app/toggle/toolbar`）及 `App/Show Toolbar`、`App/Toolbar Icon Size` 设置项；Stage 34 已补齐 Windows 自绘标题栏；Stage 35A 已补齐工作区文件拖放（`DropArea`）、命令行多文件按扩展名分派、顶层 `Subtitle` 菜单 `edit/line/join/as_karaoke` / `edit/line/recombine` 与 EditBox 排版快捷按钮栏（`B/I/U/S`、`Font`、`\1c`–`\4c`）。
 11. **Stage 31C-4 与内置导出滤镜（已完成，Stage 35B）**
     - Stage 31C-4 已实现脚本内本地脚本列表、`$`/`~`/`/` 路径解析与 `Path/Automation/Base`；Stage 35B 已完成原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜迁移。

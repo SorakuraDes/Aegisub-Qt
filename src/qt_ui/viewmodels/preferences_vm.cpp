@@ -40,7 +40,7 @@ constexpr Setting settings[] = {
     {"App/Show Toolbar"}, {"App/Toolbar Icon Size", 16, 32},
     {"App/Save UI State"}, {"Limits/Undo Levels", 2, 10000}, {"Limits/MRU", 0, 16},
     {"App/Auto/Load Linked Files", 0, 2}, {"App/Dark Mode"}, {"Tool/Preferences/Page", 0, lastPreferencePage},
-    {"Timing/Default Duration", 0, 36000}, {"Audio/Lock Scroll on Cursor"}, {"Audio/Snap/Enable"},
+    {"Timing/Default Duration", 0, 36000}, {"Audio/Auto/Commit"}, {"Audio/Lock Scroll on Cursor"}, {"Audio/Snap/Enable"},
     {"Audio/Snap/Distance", 0, 25}, {"Audio/Wheel Default to Zoom"}, {"Audio/Medusa Timing Hotkeys"},
     {"App/Call Tips"}, {"Subtitle/Time Edit/Insert Mode"},
     {"Subtitle/Edit Box/Soft Line Break"},
