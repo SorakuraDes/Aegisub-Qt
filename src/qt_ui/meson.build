@@ -1,3 +1,14 @@
+if host_machine.system() != 'windows'
+    message('Skipping Qt6 frontend on non-Windows host (@0@).'.format(host_machine.system()))
+    subdir_done()
+endif
+
+qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick', 'Svg'], required: false)
+if not qt6_dep.found()
+    message('Qt6 (Core, Gui, Qml, Quick, Svg) not found; skipping Qt6 frontend.')
+    subdir_done()
+endif
+
 qt6 = import('qt6')
 
 # Match the dependency objects from the root build. CMake's internal
@@ -24,8 +35,6 @@ foreach dep : deps
         deps_no_wx += dep
     endif
 endforeach
-
-qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick', 'Svg'])
 
 qt6_resources = qt6.compile_resources(name: 'aegi_qrc', sources: 'resources.qrc')
 
@@ -281,7 +290,11 @@ aegisub_qt = executable('aegisub-qt', 'main.cpp', qt6_resources, qt_windows_res,
     win_subsystem: 'windows',
 )
 
-qt_test_dep = dependency('qt6', modules: ['Test'])
+qt_test_dep = dependency('qt6', modules: ['Test'], required: false)
+if not qt_test_dep.found()
+    message('Qt6 Test module not found; skipping Qt6 frontend tests.')
+    subdir_done()
+endif
 stage28a_moc = qt6.preprocess(moc_sources: files('stage28a_integration_test.cpp'),
     dependencies: [qt6_dep, qt_test_dep])
 stage15_integration_test = executable('qt-stage15-integration-test',

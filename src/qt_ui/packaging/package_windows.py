@@ -1,6 +1,7 @@
 """Deploy the Windows x64 MSVC build and audit its app-local PE dependencies."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -45,8 +47,10 @@ def run(command, env):
 
 
 def visual_studio(env):
-    vswhere = (Path(env["PROGRAMFILES(X86)"]) / "Microsoft Visual Studio"
+    vswhere = (Path(env.get("PROGRAMFILES(X86)", "")) / "Microsoft Visual Studio"
                / "Installer" / "vswhere.exe")
+    if not vswhere.is_file():
+        raise RuntimeError("vswhere.exe not found; pass --dumpbin and --crt-dir.")
     found = run([vswhere, "-latest", "-products", "*", "-requires",
                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                  "-property", "installationPath"], env).strip()
@@ -55,19 +59,63 @@ def visual_studio(env):
     return Path(found) / "VC"
 
 
+def find_crt_in_redist_dir(redist_dir):
+    if not redist_dir.is_dir():
+        return None
+    if re.fullmatch(r"Microsoft\.VC.*\.CRT", redist_dir.name, re.IGNORECASE):
+        return redist_dir
+    for pattern in ("x64/Microsoft.VC*.CRT", "Microsoft.VC*.CRT"):
+        candidates = sorted(path for path in redist_dir.glob(pattern) if path.is_dir())
+        if candidates:
+            return candidates[-1]
+    return None
+
+
 def toolchain(args, env):
-    vc = visual_studio(env) if not (args.dumpbin and args.crt_dir) else None
+    vc = None
+
+    def get_vc():
+        nonlocal vc
+        if vc is None:
+            vc = visual_studio(env)
+        return vc
+
     if not args.dumpbin:
-        version = (vc / "Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").read_text().strip()
-        args.dumpbin = vc / "Tools/MSVC" / version / "bin/Hostx64/x64/dumpbin.exe"
+        vctools_dir = env.get("VCToolsInstallDir")
+        if vctools_dir:
+            candidate = Path(vctools_dir) / "bin/Hostx64/x64/dumpbin.exe"
+            if candidate.is_file():
+                args.dumpbin = candidate
+        if not args.dumpbin:
+            which_dumpbin = shutil.which("dumpbin.exe", path=env.get("PATH"))
+            if which_dumpbin:
+                args.dumpbin = Path(which_dumpbin)
+        if not args.dumpbin:
+            vc_dir = get_vc()
+            version = (vc_dir / "Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").read_text().strip()
+            args.dumpbin = vc_dir / "Tools/MSVC" / version / "bin/Hostx64/x64/dumpbin.exe"
+
     if not args.crt_dir:
-        release_dirs = []
-        for path in (vc / "Redist/MSVC").iterdir():
-            if re.fullmatch(r"\d+(?:\.\d+)+", path.name):
-                release_dirs.extend(path.glob("x64/Microsoft.VC*.CRT"))
-        args.crt_dir = max(release_dirs, key=lambda path: tuple(map(int, path.parents[1].name.split("."))),
-                           default=None)
-    if not args.dumpbin.is_file() or not args.crt_dir or not args.crt_dir.is_dir():
+        vctools_redist = env.get("VCToolsRedistDir")
+        if vctools_redist:
+            args.crt_dir = find_crt_in_redist_dir(Path(vctools_redist))
+        if not args.crt_dir:
+            redist_root = get_vc() / "Redist/MSVC"
+            release_dirs = []
+            if redist_root.is_dir():
+                for path in redist_root.iterdir():
+                    if re.fullmatch(r"\d+(?:\.\d+)+", path.name):
+                        release_dirs.extend(p for p in path.glob("x64/Microsoft.VC*.CRT") if p.is_dir())
+                if not release_dirs:
+                    release_dirs = [p for p in redist_root.glob("*/x64/Microsoft.VC*.CRT") if p.is_dir()]
+            args.crt_dir = max(
+                release_dirs,
+                key=lambda path: tuple(int(part) for part in path.parents[1].name.split("."))
+                if re.fullmatch(r"\d+(?:\.\d+)+", path.parents[1].name) else (0,),
+                default=None,
+            )
+
+    if not args.dumpbin or not args.dumpbin.is_file() or not args.crt_dir or not args.crt_dir.is_dir():
         raise RuntimeError("MSVC dumpbin or x64 app-local CRT not found; pass --dumpbin and --crt-dir.")
 
 
@@ -194,6 +242,28 @@ def audit_dependencies(args, package, env):
     return len(imports), len(dlls)
 
 
+def write_zip(package_dir, zip_out):
+    zip_out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        prefix=zip_out.stem + "-", suffix=".zip.tmp", dir=zip_out.parent, delete=False
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+            for path in sorted(p for p in package_dir.rglob("*") if p.is_file()):
+                arcname = f"{package_dir.name}/{path.relative_to(package_dir).as_posix()}"
+                archive.write(path, arcname)
+        tmp_path.replace(zip_out)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+    digest = hashlib.sha256(zip_out.read_bytes()).hexdigest()
+    sha_path = zip_out.with_name(zip_out.name + ".sha256")
+    sha_path.write_text(f"{digest}  {zip_out.name}\n", encoding="utf-8", newline="\n")
+    return sha_path, digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qt-dir", required=True, type=Path, help="matching Qt 6 x64 MSVC kit")
@@ -202,6 +272,7 @@ def main():
     parser.add_argument("--crt-dir", type=Path, help="x64 Microsoft.VC*.CRT redistributable directory")
     parser.add_argument("--dll-dir", action="append", default=[], type=Path,
                         help="additional explicit third-party DLL directory")
+    parser.add_argument("--zip-out", type=Path, help="optional portable zip output path (also writes .sha256)")
     args = parser.parse_args()
     if sys.platform != "win32" or sys.maxsize <= 2**32:
         parser.error("Run with 64-bit Python on Windows.")
@@ -212,6 +283,8 @@ def main():
         args.dumpbin = args.dumpbin.resolve()
     if args.crt_dir:
         args.crt_dir = args.crt_dir.resolve()
+    if args.zip_out:
+        args.zip_out = args.zip_out.resolve()
     AUDIT.mkdir(parents=True, exist_ok=True)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     if OUTPUT.is_symlink() or OUTPUT.is_junction() or OUTPUT.parent.resolve() != OUTPUT.parent:
@@ -235,10 +308,14 @@ def main():
             if previous.exists():
                 previous.rename(OUTPUT)
             raise
+    zip_note = ""
+    if args.zip_out:
+        sha_path, digest = write_zip(OUTPUT, args.zip_out)
+        zip_note = f"ZIP: {args.zip_out} ({args.zip_out.stat().st_size} bytes, sha256={digest}, {sha_path.name})\n"
     summary = (f"{len(files)} files, {size} bytes ({size / 2**20:.2f} MiB)\n"
                f"{images} PE images, {dlls} DLLs, 0 unresolved imports, 0 wx DLLs/imports\n")
     (AUDIT / "package-summary.txt").write_text(summary, encoding="utf-8", newline="\n")
-    print(f"{OUTPUT}\n{summary}", end="")
+    print(f"{OUTPUT}\n{summary}{zip_note}", end="")
 
 
 if __name__ == "__main__":
