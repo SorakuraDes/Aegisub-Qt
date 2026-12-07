@@ -7,7 +7,7 @@ Item {
     id: root
     readonly property string hotkeyContext: "Audio"
     readonly property var audioColors: preferencesVM.audioColors
-    readonly property bool compactTransport: width < 410
+    readonly property bool compactTransport: width < 450
     component AudioTool: CompactIconButton {
         implicitWidth: 28
         implicitHeight: 28
@@ -266,6 +266,21 @@ Item {
                         checked: audioVM.autoCommit
                         enabled: true
                         onToggled: audioVM.autoCommit = checked
+                    }
+                    AudioTool {
+                        objectName: "audioAutoNextToggle"
+                        icon.source: "qrc:/icons/skip_next.svg"
+                        text: i18n.t("Auto go to next line on commit")
+                        actionDescription: {
+                            hotkeyVM.revision
+                            const base = i18n.t("Automatically go to next line on commit")
+                            const keys = hotkeyVM.tooltipShortcut("audio/opt/autonext", "Audio")
+                            return keys.length > 0 ? base + " (" + keys + ")" : base
+                        }
+                        checkable: true
+                        checked: audioVM.nextLineOnCommit
+                        enabled: true
+                        onToggled: audioVM.nextLineOnCommit = checked
                     }
                     AudioTool {
                         objectName: "audioKaraokeToggle"

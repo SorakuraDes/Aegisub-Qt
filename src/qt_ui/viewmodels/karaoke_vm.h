@@ -108,6 +108,9 @@ public:
     /// Commit the current timing draft (Enter/G). A pure split draft is left
     /// pending: this deliberately does not accept splits behind the user's back.
     Q_INVOKABLE bool commitTiming();
+    /// Advance to the next line in karaoke mode (AudioTimingControllerKaraoke::Next).
+    /// Unlike dialogue mode, karaoke timing does not create a new line at EOF.
+    Q_INVOKABLE void advanceToNextLine();
     /// End any coalesced auto-commit drag gesture so the next drag creates a
     /// distinct undo step.
     Q_INVOKABLE void finishAutoCommitGesture();

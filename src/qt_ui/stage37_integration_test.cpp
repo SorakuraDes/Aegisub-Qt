@@ -4,6 +4,7 @@
 #include "stage17a_attachments_test.h"
 #include "viewmodels/audio_vm.h"
 #include "viewmodels/document_vm.h"
+#include "viewmodels/edit_box_vm.h"
 #include "viewmodels/hotkey_vm.h"
 #include "viewmodels/kanji_timer_vm.h"
 #include "viewmodels/karaoke_vm.h"
@@ -12,6 +13,7 @@
 #include "viewmodels/theme_vm.h"
 #include "viewmodels/translation_service.h"
 #include "viewmodels/undo_manager.h"
+#include "viewmodels/video_vm.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -533,6 +535,183 @@ int runStage37IntegrationTest(QQmlApplicationEngine &engine) {
               && QString::fromStdString(grid->dialogueAt(7)->Text.get()) == QStringLiteral("風")
               && QString::fromStdString(grid->dialogueAt(9)->Text.get()) == QStringLiteral("時"),
           "single undo did not revert all KanjiTimer lines");
+
+    // -------------------------------------------------------------------------
+    // 5. Test Audio/Next Line on Commit (audio/commit, /next, /stay, /autonext)
+    // -------------------------------------------------------------------------
+    auto *editBox = qobject_cast<EditBoxViewModel *>(vm("editBoxVM"));
+    auto *video = qobject_cast<VideoViewModel *>(vm("videoVM"));
+    CHECK(editBox && video, "missing editBoxVM or videoVM");
+
+    QFile skipNextSvg(QStringLiteral(":/icons/skip_next.svg"));
+    CHECK(skipNextSvg.open(QIODevice::ReadOnly) && skipNextSvg.readAll().contains("<svg"),
+          "missing qrc:/icons/skip_next.svg");
+
+    const QString commitAssPath = tempDir.filePath(QStringLiteral("stage37-commit.ass"));
+    const QByteArray commitAssContent =
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 640\n"
+        "PlayResY: 360\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,First line\n"
+        "Dialogue: 0,0:00:03.00,0:00:04.50,Default,,0,0,0,,Second line\n"
+        "Dialogue: 0,0:00:00.00,0:00:00.00,Default,,0,0,0,,Untimed third line\n";
+    CHECK(writeBytes(commitAssPath, commitAssContent), "cannot write stage37-commit.ass");
+    CHECK(document->openLocalPath(commitAssPath), "cannot open stage37-commit.ass");
+    CHECK(audio->openDummyAudio(), "cannot open dummy audio for commit/next test");
+    CHECK(video->openDummyVideo(320, 180, 25, 300), "cannot open dummy video for commit/next test");
+    CHECK(prefs->setOption(QStringLiteral("Video/Subtitle Sync"), true)
+              && prefs->setOption(QStringLiteral("Audio/Medusa Timing Hotkeys"), true),
+          "cannot enable subtitle sync / medusa hotkeys");
+    settle(80);
+
+    auto *autoNextToggle = visualItem(window->contentItem(), QStringLiteral("audioAutoNextToggle"));
+    auto *transportStrip = visualItem(window->contentItem(), QStringLiteral("audioTransportStrip"));
+    waveform = visualItem(window->contentItem(), QStringLiteral("audioWaveform"));
+    CHECK(autoNextToggle && transportStrip && waveform,
+          "missing audioAutoNextToggle, audioTransportStrip, or audioWaveform");
+    CHECK(audio->nextLineOnCommit() && autoNextToggle->property("checked").toBool(),
+          "Audio/Next Line on Commit should default to true");
+    CHECK(checkNoOverflowOrTruncation(transportStrip, QStringLiteral("audioTransportStrip")),
+          "audioTransportStrip overflow or truncation with audioAutoNextToggle");
+
+    // 5a. Default Next Line on Commit = true: drag waveform to edit row 0, press G -> commits & jumps to row 1.
+    const int defaultDuration = prefs->option(QStringLiteral("Timing/Default Duration")).toInt();
+    grid->selectSingle(0);
+    audio->setSnapToKeyframes(false);
+    audio->centerOnActiveLine();
+    settle();
+    const QPoint cPress0 = waveformPoint(waveform, 1000, audio);
+    const QPoint cMove0 = waveformPoint(waveform, 1200, audio);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, cPress0);
+    QTest::mouseMove(window, cMove0, 20);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, cMove0);
+    settle();
+    CHECK(int(grid->dialogueAt(0)->Start) == 1200 && int(grid->dialogueAt(0)->End) == 2000,
+          "row 0 drag timing mismatch:" << int(grid->dialogueAt(0)->Start) << int(grid->dialogueAt(0)->End));
+
+    window->requestActivate();
+    waveform->forceActiveFocus();
+    settle();
+    QTest::keyClick(window, Qt::Key_G);
+    settle(60);
+    CHECK(grid->activeRow() == 1, "G (audio/commit) did not advance to row 1:" << grid->activeRow());
+    CHECK(editBox->text() == QStringLiteral("Second line")
+              && editBox->startTime() == QStringLiteral("0:00:03.00")
+              && editBox->endTime() == QStringLiteral("0:00:04.50"),
+          "EditBox did not refresh to row 1:" << editBox->text() << editBox->startTime() << editBox->endTime());
+    CHECK(audio->activeStartMs() == 3000 && audio->activeEndMs() == 4500 && audio->playbackTimeMs() == 3000,
+          "Audio selection/playhead did not sync to row 1:" << audio->activeStartMs() << audio->activeEndMs());
+    CHECK(video->currentFrame() == video->frameAtTimeMs(3000, false),
+          "Video frame did not sync to row 1:" << video->currentFrame() << video->frameAtTimeMs(3000, false));
+    undo->undo();
+    settle();
+    CHECK(int(grid->dialogueAt(0)->Start) == 1000 && !document->dirty(),
+          "audio/commit produced extra undo steps or failed single-step undo");
+
+    // 5b. KP_Enter (Always context) from EditBox advances onto untimed row 2 (End == 0),
+    //     priming selection without dirtying AssFile; second G commits row 2 and creates row 3 at EOF!
+    grid->selectSingle(1);
+    settle();
+    auto *editBody = visualItem(window->contentItem(), QStringLiteral("editBoxTextArea"));
+    CHECK(editBody, "missing editBoxTextArea");
+    editBody->forceActiveFocus();
+    settle();
+    QTest::keyClick(window, Qt::Key_Enter, Qt::KeypadModifier);
+    settle(60);
+    CHECK(grid->activeRow() == 2, "KP_Enter did not advance to untimed row 2:" << grid->activeRow());
+    CHECK(editBox->text() == QStringLiteral("Untimed third line"),
+          "EditBox did not refresh to row 2:" << editBox->text());
+    CHECK(int(grid->dialogueAt(2)->End) == 0 && !document->dirty(),
+          "advancing onto untimed row 2 unexpectedly dirtied AssFile");
+    CHECK(audio->activeStartMs() == 4500 && audio->activeEndMs() == 4500 + defaultDuration,
+          "untimed row 2 audio selection not primed:" << audio->activeStartMs() << audio->activeEndMs());
+
+    // Now on last row (row 2), commit with G -> writes row 2 times and creates row 3!
+    waveform->forceActiveFocus();
+    settle();
+    QTest::keyClick(window, Qt::Key_G);
+    settle(60);
+    CHECK(int(grid->dialogueAt(2)->Start) == 4500
+              && int(grid->dialogueAt(2)->End) == 4500 + defaultDuration,
+          "row 2 primed timing was not committed on G:"
+              << int(grid->dialogueAt(2)->Start) << int(grid->dialogueAt(2)->End));
+    CHECK(grid->lineCount() == 4 && grid->activeRow() == 3,
+          "audio/commit on last line did not create & select row 3:" << grid->lineCount() << grid->activeRow());
+    CHECK(int(grid->dialogueAt(3)->Start) == 4500 + defaultDuration
+              && int(grid->dialogueAt(3)->End) == 4500 + defaultDuration * 2
+              && QString::fromStdString(grid->dialogueAt(3)->Text.get()).isEmpty(),
+          "newly created row 3 timing/text mismatch:"
+              << int(grid->dialogueAt(3)->Start) << int(grid->dialogueAt(3)->End));
+    CHECK(editBox->text().isEmpty()
+              && audio->activeStartMs() == 4500 + defaultDuration
+              && audio->activeEndMs() == 4500 + defaultDuration * 2
+              && video->currentFrame() == video->frameAtTimeMs(4500 + defaultDuration, false),
+          "Grid/EditBox/Audio/Video did not sync to new last line");
+    undo->undo();
+    settle();
+    CHECK(grid->lineCount() == 3, "first undo did not revert last-line insertion");
+    undo->undo();
+    settle();
+    CHECK(int(grid->dialogueAt(2)->End) == 0 && !document->dirty(),
+          "second undo did not revert row 2 timing commit cleanly");
+
+    // 5c. audio/commit/stay stays on current line even when Next Line on Commit = true.
+    grid->selectSingle(0);
+    settle();
+    CHECK(hotkeys->dispatch(QStringLiteral("audio/commit/stay")), "audio/commit/stay dispatch failed");
+    settle();
+    CHECK(grid->activeRow() == 0, "audio/commit/stay unexpectedly moved activeRow:" << grid->activeRow());
+
+    // 5d. Toggle Audio/Next Line on Commit OFF via UI button -> persists to config.json; G stays on row 0.
+    const QPoint autoNextPt = autoNextToggle->mapToScene(
+        QPointF(autoNextToggle->width() * 0.5, autoNextToggle->height() * 0.5)).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, autoNextPt);
+    settle();
+    CHECK(!audio->nextLineOnCommit() && !autoNextToggle->property("checked").toBool()
+              && !configValue(*prefs, "Audio/Next Line on Commit").toBool(),
+          "clicking audioAutoNextToggle did not persist Audio/Next Line on Commit = false");
+
+    grid->selectSingle(0);
+    audio->centerOnActiveLine();
+    settle();
+    const QPoint cPress1 = waveformPoint(waveform, 1000, audio);
+    const QPoint cMove1 = waveformPoint(waveform, 1300, audio);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, cPress1);
+    QTest::mouseMove(window, cMove1, 20);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, cMove1);
+    settle();
+    waveform->forceActiveFocus();
+    settle();
+    QTest::keyClick(window, Qt::Key_G);
+    settle(60);
+    CHECK(int(grid->dialogueAt(0)->Start) == 1300 && grid->activeRow() == 0,
+          "audio/commit did not stay on row 0 when Audio/Next Line on Commit = false");
+    undo->undo();
+    settle();
+
+    // audio/commit/next still advances even when Audio/Next Line on Commit = false.
+    CHECK(hotkeys->dispatch(QStringLiteral("audio/commit/next")), "audio/commit/next dispatch failed");
+    settle();
+    CHECK(grid->activeRow() == 1, "audio/commit/next did not advance while auto-next was off");
+
+    // Re-enable via audio/opt/autonext hotkey and verify config.json persistence.
+    CHECK(hotkeys->dispatch(QStringLiteral("audio/opt/autonext")), "audio/opt/autonext dispatch failed");
+    settle();
+    CHECK(audio->nextLineOnCommit() && autoNextToggle->property("checked").toBool()
+              && configValue(*prefs, "Audio/Next Line on Commit").toBool(),
+          "audio/opt/autonext did not restore Audio/Next Line on Commit = true");
+
+    CHECK(prefs->setOption(QStringLiteral("Audio/Medusa Timing Hotkeys"), false),
+          "cannot restore Audio/Medusa Timing Hotkeys");
+    video->closeVideo();
+    audio->closeAudio();
+    settle();
 
     qInfo() << "Stage 37 integration test passed";
     return 0;

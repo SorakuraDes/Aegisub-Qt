@@ -419,6 +419,17 @@ bool KaraokeViewModel::commitTiming() {
     return commitDraft("karaoke timing");
 }
 
+void KaraokeViewModel::advanceToNextLine() {
+    if (!karaoke_mode_ || !grid_model_)
+        return;
+    if (grid_model_->activeRow() + 1 < grid_model_->lineCount()) {
+        grid_model_->selectSingle(grid_model_->activeRow() + 1);
+        if (!syllable_infos_.empty())
+            setActiveSyllable(0);
+    }
+    playSyllable(active_syllable_);
+}
+
 void KaraokeViewModel::setActiveSyllable(int index) {
     if (index < 0 || index >= int(syllable_infos_.size()) || index == active_syllable_)
         return;

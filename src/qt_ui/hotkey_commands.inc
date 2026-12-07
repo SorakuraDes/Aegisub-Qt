@@ -112,12 +112,33 @@
     command("audio/view/spectrum", "Default", [&] { audioVM.setSpectrumMode(true); });
     command("audio/view/waveform", "Default", [&] { audioVM.setSpectrumMode(false); });
     command("audio/play/line", "Audio", [&] { audioVM.playSelection(); }, [&] { return audioVM.hasAudio(); });
-    // Stage 19B karaoke commands. The original default_hotkey.json already binds
-    // these IDs in the Audio context: Left/Z and Right/X step syllables, S/Space
-    // auditions the current syllable, R plays the whole line, Enter/G commits.
-    command("audio/commit", "Audio", [&] { karaokeVM.commitTiming(); },
-            [&] { return karaokeVM.karaokeMode(); });
+    // Stage 19B / Stage 39 audio commit commands. The original default_hotkey.json
+    // binds audio/commit to KP_Enter (Always) and Enter/G (Audio).
+    const auto runAudioCommit = [&audioVM, &karaokeVM](bool advanceNext, bool resetDefault) {
+        if (karaokeVM.karaokeMode()) {
+            karaokeVM.commitTiming();
+            if (advanceNext)
+                karaokeVM.advanceToNextLine();
+            return;
+        }
+        if (resetDefault)
+            audioVM.commitDefaultAndNext();
+        else if (advanceNext)
+            audioVM.commitAndNext();
+        else
+            audioVM.commitAndStay();
+    };
+    command("audio/commit", "Audio", [&audioVM, runAudioCommit] {
+        runAudioCommit(audioVM.nextLineOnCommit(), false);
+    }, [&] { return audioVM.hasAudio() && gridModel.activeRow() >= 0; });
+    command("audio/commit/next", "Audio", [runAudioCommit] {
+        runAudioCommit(true, false);
+    }, [&] { return audioVM.hasAudio() && gridModel.activeRow() >= 0; });
+    command("audio/commit/stay", "Audio", [runAudioCommit] {
+        runAudioCommit(false, false);
+    }, [&] { return audioVM.hasAudio() && gridModel.activeRow() >= 0; });
     command("audio/opt/autocommit", "Audio", [&] { audioVM.setAutoCommit(!audioVM.autoCommit()); });
+    command("audio/opt/autonext", "Audio", [&] { audioVM.setNextLineOnCommit(!audioVM.nextLineOnCommit()); });
     command("time/prev", "Audio", [&] { karaokeVM.prevSyllable(); },
             [&] { return karaokeVM.karaokeMode(); });
     command("time/next", "Audio", [&] { karaokeVM.nextSyllable(); },
@@ -234,7 +255,7 @@
     command("audio/play/selection/begin", "Audio", [&] { audioVM.playSelectionBegin(); }, [&] { return audioVM.hasAudio(); });
     command("audio/play/selection/end", "Audio", [&] { audioVM.playSelectionEnd(); }, [&] { return audioVM.hasAudio(); });
     command("audio/play/to_end", "Audio", [&] { audioVM.playToEndOfSelection(); }, [&] { return audioVM.hasAudio(); });
-    command("audio/commit/default", "Audio", [&] { audioVM.commitDefaultAndNext(); },
+    command("audio/commit/default", "Audio", [runAudioCommit] { runAudioCommit(true, true); },
             [&] { return gridModel.selectionCount() > 0; });
     command("time/start/decrease", "Audio", [&] { audioVM.adjustActiveTiming(0, -10); },
             [&] { return gridModel.selectionCount() > 0; });

@@ -47,6 +47,8 @@ class AudioViewModel final : public QObject {
                    NOTIFY followPlayheadChanged)
     Q_PROPERTY(bool autoCommit READ autoCommit WRITE setAutoCommit
                    NOTIFY autoCommitChanged)
+    Q_PROPERTY(bool nextLineOnCommit READ nextLineOnCommit WRITE setNextLineOnCommit
+                   NOTIFY nextLineOnCommitChanged)
     Q_PROPERTY(double zoomPxPerSec READ zoomPxPerSec NOTIFY viewChanged)
     Q_PROPERTY(int viewStartMs READ viewStartMs NOTIFY viewChanged)
     Q_PROPERTY(int activeStartMs READ activeStartMs NOTIFY activeTimesChanged)
@@ -102,6 +104,8 @@ public:
     void setFollowPlayhead(bool enabled);
     bool autoCommit() const { return auto_commit_; }
     void setAutoCommit(bool enabled);
+    bool nextLineOnCommit() const { return next_line_on_commit_; }
+    void setNextLineOnCommit(bool enabled);
     double zoomPxPerSec() const;
     int viewStartMs() const;
     int activeStartMs() const;
@@ -171,6 +175,13 @@ public:
     Q_INVOKABLE void playSelectionBegin();
     Q_INVOKABLE void playSelectionEnd();
     Q_INVOKABLE void playToEndOfSelection();
+    /// audio/commit: commit any pending timing and, when Audio/Next Line on
+    /// Commit is enabled, advance to the next line.
+    Q_INVOKABLE void commitTiming();
+    /// audio/commit/next: commit any pending timing and always advance.
+    Q_INVOKABLE void commitAndNext();
+    /// audio/commit/stay: commit any pending timing and stay on the line.
+    Q_INVOKABLE void commitAndStay();
     /// audio/commit/default: commit and move to the next line, resetting that
     /// line to the previous line's End plus Timing/Default Duration.
     Q_INVOKABLE void commitDefaultAndNext();
@@ -231,6 +242,7 @@ signals:
     void playbackTimeChanged();
     void followPlayheadChanged();
     void autoCommitChanged();
+    void nextLineOnCommitChanged();
     void viewChanged();
     void activeTimesChanged();
     void volumeChanged();
@@ -249,6 +261,9 @@ private:
     bool openLocalPathImpl(const QString &path, int trackId, bool interactive, bool quiet,
                            bool fromVideo = false);
     void refreshActiveTimes();
+    void commitPendingTiming();
+    void advanceToNextLine(bool resetDefault);
+    void syncViewportAndPlayheadToActiveLine();
     void applyLead(bool lead_in);
     void refreshRenderOptions();
     void setError(const QString &message);
@@ -287,7 +302,9 @@ private:
     int playback_end_ms_ = 0;
     bool follow_playhead_ = true;
     bool auto_commit_ = false;
+    bool next_line_on_commit_ = true;
     int auto_commit_id_ = -1;
+    AssDialogue *pending_line_ = nullptr;
     bool playing_ = false;
     /// True while playSelection() runs (Play Line), false for playFrom().
     bool playing_selection_ = false;
@@ -312,5 +329,6 @@ private:
     agi::signal::Connection commit_connection_;
     agi::signal::Connection follow_option_;
     agi::signal::Connection auto_commit_option_;
+    agi::signal::Connection next_line_on_commit_option_;
     agi::signal::Connection snap_option_;
 };

@@ -237,6 +237,10 @@ int runStage25IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(document->dirty());
     CHECK(preferences->setOption("Audio/Medusa Timing Hotkeys", true));
     QTest::keyClick(translate, Qt::Key_Enter, Qt::KeypadModifier);
+    CHECK(translator->lineNumber() == 3 && translator->currentBlock() == "Last ");
+    CHECK(grid->dialogueAt(0)->Text.get() == QStringLiteral("甲{\\i1}乙\\Nb{\\i0}丙").toStdString());
+    grid->selectSingle(0);
+    QTest::keyClick(translate, Qt::Key_PageDown);
     CHECK(translator->currentBlock() == QStringLiteral("乙\\Nb"));
     CHECK(preferences->setOption("Audio/Medusa Timing Hotkeys", false));
     QTest::keyClick(translate, Qt::Key_Insert);

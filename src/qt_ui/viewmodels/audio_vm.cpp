@@ -73,12 +73,16 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
     if (config::opt) {
         follow_playhead_ = OPT_GET("Audio/Lock Scroll on Cursor")->GetBool();
         auto_commit_ = OPT_GET("Audio/Auto/Commit")->GetBool();
+        next_line_on_commit_ = OPT_GET("Audio/Next Line on Commit")->GetBool();
         snap_to_keyframes_ = OPT_GET("Audio/Snap/Enable")->GetBool();
         follow_option_ = OPT_SUB("Audio/Lock Scroll on Cursor", [this] {
             setFollowPlayhead(OPT_GET("Audio/Lock Scroll on Cursor")->GetBool());
         });
         auto_commit_option_ = OPT_SUB("Audio/Auto/Commit", [this] {
             setAutoCommit(OPT_GET("Audio/Auto/Commit")->GetBool());
+        });
+        next_line_on_commit_option_ = OPT_SUB("Audio/Next Line on Commit", [this] {
+            setNextLineOnCommit(OPT_GET("Audio/Next Line on Commit")->GetBool());
         });
         snap_option_ = OPT_SUB("Audio/Snap/Enable", [this] {
             setSnapToKeyframes(OPT_GET("Audio/Snap/Enable")->GetBool());
@@ -268,6 +272,18 @@ void AudioViewModel::setAutoCommit(bool enabled) {
     auto_commit_ = enabled;
     auto_commit_id_ = -1;
     emit autoCommitChanged();
+}
+
+void AudioViewModel::setNextLineOnCommit(bool enabled) {
+    if (config::opt && OPT_GET("Audio/Next Line on Commit")->GetBool() != enabled) {
+        OPT_SET("Audio/Next Line on Commit")->SetBool(enabled);
+        aegisub_qt::FlushOptions();
+        return;
+    }
+    if (next_line_on_commit_ == enabled)
+        return;
+    next_line_on_commit_ = enabled;
+    emit nextLineOnCommitChanged();
 }
 
 bool AudioViewModel::snapToKeyframes() const { return snap_to_keyframes_; }
@@ -620,7 +636,28 @@ void AudioViewModel::playToEndOfSelection() {
     playFrom(active_start_ms_);
 }
 
-void AudioViewModel::commitDefaultAndNext() {
+void AudioViewModel::commitPendingTiming() {
+    if (!file_ || !grid_model_ || !pending_line_)
+        return;
+
+    AssDialogue *line = grid_model_->getActiveDialogue();
+    if (line != pending_line_) {
+        pending_line_ = nullptr;
+        return;
+    }
+    pending_line_ = nullptr;
+
+    const int start = static_cast<int>(agi::Time(std::max(0, active_start_ms_)));
+    const int end = static_cast<int>(agi::Time(std::max(start, active_end_ms_)));
+    if (start == static_cast<int>(line->Start) && end == static_cast<int>(line->End))
+        return;
+
+    line->Start = start;
+    line->End = end;
+    aegisub_qt::commit(file_, "Set line timing", AssFile::COMMIT_DIAG_TIME, -1, line);
+}
+
+void AudioViewModel::advanceToNextLine(bool resetDefault) {
     if (!grid_model_ || !file_ || grid_model_->lineCount() <= 0)
         return;
     AssDialogue *current = grid_model_->getActiveDialogue();
@@ -632,7 +669,7 @@ void AudioViewModel::commitDefaultAndNext() {
     if (row + 1 < grid_model_->lineCount())
         grid_model_->selectSingle(row + 1);
     else
-        grid_model_->insertAfter(row);
+        grid_model_->insertAfter(row, false);
 
     AssDialogue *next = grid_model_->getActiveDialogue();
     if (!next || next == current)
@@ -643,13 +680,48 @@ void AudioViewModel::commitDefaultAndNext() {
         : 3000;
     const int new_start = previous_end;
     const int new_end = previous_end + duration;
-    if (int(next->Start) == new_start && int(next->End) == new_end)
-        return; // insertAfter() already wrote the same times in its commit
 
-    next->Start = new_start;
-    next->End = new_end;
-    aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME, -1, next);
-    refreshActiveTimes();
+    if (resetDefault) {
+        if (int(next->Start) != new_start || int(next->End) != new_end) {
+            next->Start = new_start;
+            next->End = new_end;
+            aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME, -1, next);
+            refreshActiveTimes();
+            emit activeTimesChanged();
+        }
+        syncViewportAndPlayheadToActiveLine();
+        return;
+    }
+
+    // Match AudioTimingControllerDialogue::Next(LINE): an existing untimed line
+    // (End == 0) primes the waveform selection without dirtying AssFile yet.
+    if (int(next->End) == 0 && (new_start != int(next->Start) || new_end != int(next->End))) {
+        pending_line_ = next;
+        active_start_ms_ = std::max(0, new_start);
+        active_end_ms_ = std::max(active_start_ms_, new_end);
+        emit activeTimesChanged();
+        syncViewportAndPlayheadToActiveLine();
+    }
+}
+
+void AudioViewModel::commitTiming() {
+    commitPendingTiming();
+    if (next_line_on_commit_)
+        advanceToNextLine(false);
+}
+
+void AudioViewModel::commitAndNext() {
+    commitPendingTiming();
+    advanceToNextLine(false);
+}
+
+void AudioViewModel::commitAndStay() {
+    commitPendingTiming();
+}
+
+void AudioViewModel::commitDefaultAndNext() {
+    commitPendingTiming();
+    advanceToNextLine(true);
 }
 
 void AudioViewModel::adjustActiveTiming(int target, int delta_ms, bool shift_following) {
@@ -811,6 +883,7 @@ void AudioViewModel::centerOnActiveLine() {
 
 void AudioViewModel::commitLineTiming(int new_start_ms, int new_end_ms) {
     auto_commit_id_ = -1;
+    pending_line_ = nullptr;
     if (!file_ || !grid_model_)
         return;
 
@@ -844,6 +917,7 @@ void AudioViewModel::commitLineTiming(int new_start_ms, int new_end_ms) {
 }
 
 void AudioViewModel::autoCommitLineTiming(int new_start_ms, int new_end_ms, bool finalize) {
+    pending_line_ = nullptr;
     if (!auto_commit_ || !file_ || !grid_model_) {
         if (finalize)
             auto_commit_id_ = -1;
@@ -969,6 +1043,7 @@ int AudioViewModel::sampleToMs(int64_t sample) const {
 
 void AudioViewModel::handleDocumentReload() {
     auto_commit_id_ = -1;
+    pending_line_ = nullptr;
     refreshActiveTimes();
     if (hasAudio())
         centerOnActiveLine();
@@ -981,6 +1056,8 @@ void AudioViewModel::refreshActiveTimes() {
     int end = 0;
     if (grid_model_) {
         const AssDialogue *line = grid_model_->getActiveDialogue();
+        if (line && line == pending_line_ && int(line->End) == 0)
+            return;
         if (line) {
             start = static_cast<int>(line->Start);
             end = static_cast<int>(line->End);
@@ -1078,13 +1155,16 @@ void AudioViewModel::onPlaybackTick() {
         stopPlayback();
 }
 
-void AudioViewModel::onFileCommitted(int, const AssDialogue *) {
+void AudioViewModel::onFileCommitted(int, const AssDialogue *single_line) {
+    if (!single_line || single_line == pending_line_)
+        pending_line_ = nullptr;
     refreshActiveTimes();
     emit activeTimesChanged();
 }
 
 void AudioViewModel::onRestored() {
     auto_commit_id_ = -1;
+    pending_line_ = nullptr;
     // Undo/redo swapped the whole AssFile; defer until the grid has rebuilt its
     // row index (same pattern as EditBoxViewModel).
     QTimer::singleShot(0, this, [this] {
@@ -1094,24 +1174,29 @@ void AudioViewModel::onRestored() {
     });
 }
 
+void AudioViewModel::syncViewportAndPlayheadToActiveLine() {
+    if (!hasAudio())
+        return;
+    const int visible = visibleMs();
+    const bool outside = active_end_ms_ < view_start_ms_
+        || active_start_ms_ > view_start_ms_ + visible;
+    if (outside)
+        centerOnActiveLine();
+
+    // Park the playhead at the new line start so the next Play Line starts
+    // exactly where the red line is.
+    playback_time_ms_ = active_start_ms_;
+    emit playbackTimeChanged();
+}
+
 void AudioViewModel::onActiveRowChanged() {
     auto_commit_id_ = -1;
+    pending_line_ = nullptr;
     if (playing_)
         stopPlayback();
 
     refreshActiveTimes();
     emit activeTimesChanged();
 
-    if (hasAudio()) {
-        const int visible = visibleMs();
-        const bool outside = active_end_ms_ < view_start_ms_
-            || active_start_ms_ > view_start_ms_ + visible;
-        if (outside)
-            centerOnActiveLine();
-
-        // Park the playhead at the new line start so the next Play Line starts
-        // exactly where the red line is.
-        playback_time_ms_ = active_start_ms_;
-        emit playbackTimeChanged();
-    }
+    syncViewportAndPlayheadToActiveLine();
 }

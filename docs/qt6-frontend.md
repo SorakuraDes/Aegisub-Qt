@@ -6,6 +6,42 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 39：修复 `audio/commit` 自动跳转下一行与 `Audio/Next Line on Commit` 开关接入
+
+基线：Stage 38 之后（保留工作区 Stage 38 未提交改动）。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、`meson.build` 与 `.github/workflows/ci.yml`。
+
+- **原版契约对齐（`src/command/audio.cpp` / `src/audio_timing_dialogue.cpp` / `src/audio_timing_karaoke.cpp` / `src/command/grid.cpp`）**：
+  - `Audio/Next Line on Commit` 默认值为 `true`（`default_config.json`）；
+  - `audio/commit` 提交当前行后检查 `Audio/Next Line on Commit`：开启时推进到下一行，关闭时停留在当前行；对话模式下若当前已是末行则按 `grid/line/next/create` 新建下一行（`Start = prev.End`、`End = prev.End + Timing/Default Duration`、`Style = prev.Style`，单步 `COMMIT_DIAG_ADDREM` 可撤销），若下一行已存在且 `End == 0` 则仅预填音频选区为 `[prev.End, prev.End + Default Duration]` 而不污染撤销栈；卡拉 OK 模式下末行不新建行、切行后试听首音节。
+- **ViewModel、热键与 UI 接入**：
+  - [audio_vm.h](../src/qt_ui/viewmodels/audio_vm.h) / [audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp)：新增 `nextLineOnCommit`（`Audio/Next Line on Commit` 双向订阅与 `config.json` 持久化）、`commitTiming()`、`commitAndNext()`、`commitAndStay()`、更新 `commitDefaultAndNext()`，以及 `syncViewportAndPlayheadToActiveLine()`；[subtitle_grid_model.h](../src/qt_ui/viewmodels/subtitle_grid_model.h) / [subtitle_grid_model.cpp](../src/qt_ui/viewmodels/subtitle_grid_model.cpp) 为 `insertAfter()` 增加 `clampToFollowing` 参数以支持末行顺延新建；[karaoke_vm.h](../src/qt_ui/viewmodels/karaoke_vm.h) / [karaoke_vm.cpp](../src/qt_ui/viewmodels/karaoke_vm.cpp) 新增 `advanceToNextLine()`；[preferences_vm.cpp](../src/qt_ui/viewmodels/preferences_vm.cpp) 将 `Audio/Next Line on Commit` 纳入配置白名单。
+  - [hotkey_commands.inc](../src/qt_ui/hotkey_commands.inc) / [hotkey_labels.inc](../src/qt_ui/hotkey_labels.inc)：放开 `audio/commit` 对对话模式的支持（`audioVM.hasAudio() && gridModel.activeRow() >= 0`），并补齐 `audio/commit/next`、`audio/commit/stay` 与 `audio/opt/autonext`。
+  - [AudioPanel.qml](../src/qt_ui/AudioPanel.qml)：在音频传输栏新增 `audioAutoNextToggle`（复用官方 Material Symbols [skip_next.svg](../src/qt_ui/icons/skip_next.svg)），双向绑定 `audioVM.nextLineOnCommit`。
+- **测试、构建与零 wx 审计**：
+  - 扩展 [stage37_integration_test.cpp](../src/qt_ui/stage37_integration_test.cpp)（第 5 节）覆盖默认开启下 `G`/`KP_Enter` 热键提交与跳转、Grid/EditBox/音频选区/视频帧联动、末行新建与单步撤销、未定时行（`End == 0`）无脏状态预填、关闭后停留当前行、`audio/commit/next` / `audio/commit/stay` 与 `audio/opt/autonext` `config.json` 持久化；同步更新 [stage25_integration_test.cpp](../src/qt_ui/stage25_integration_test.cpp) 以匹配 `Medusa` 下 `KP_Enter` 执行 `audio/commit` 并按默认 `Audio/Next Line on Commit = true` 跳行的原版行为。
+  - 双轨构建 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **36/36 PASS**；零 wx 审计 **165/165** Qt TU、0 wx 头/宏/PCH、`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入（`ZERO-WX AUDIT: PASS`）。
+
+## Stage 38：Qt 6 构建优雅跳过 + 修复 GitHub Actions CI + 自动产出 Windows Qt 6 便携版 ZIP Artifact
+
+基线：Stage 37 之后。修改严格限定 [src/qt_ui/meson.build](../src/qt_ui/meson.build)、[src/qt_ui/packaging/package_windows.py](../src/qt_ui/packaging/package_windows.py)、[.github/workflows/ci.yml](../.github/workflows/ci.yml) 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `meson_options.txt`。
+
+- **`src/qt_ui/meson.build` 优雅跳过**：
+  - 顶部检测 `host_machine.system() != 'windows'`，非 Windows 平台输出提示并通过 `subdir_done()` 优雅跳过；
+  - 将 `qt6_dep`（`Core`/`Gui`/`Qml`/`Quick`/`Svg`）改为 `required: false`，未探测到 Qt 6 时输出提示并 `subdir_done()` 跳过；
+  - 将 `qt_test_dep`（`Test`）改为 `required: false`，仅在探测到 `Test` 模块时声明 4 个 Qt 测试可执行目标并注册 36 项 `qt-*` 测试。
+- **`.github/workflows/ci.yml` 修复与新增 `Windows Qt6 Portable` Job**：
+  - 修复原版 `build` Job：注入 `CMAKE_POLICY_VERSION_MINIMUM: "3.5"`（兼容 CMake 4.x 与 wxWidgets 3.1.4）、将 Windows MSVC（两路）与 Ubuntu AppImage 的 `-Dbestsource=enabled` 改为 `-Dbestsource=disabled`（规避 Bitbucket `libp2p` 子模块认证失败）、将 `macos-13` 更新为 `macos-14`；
+  - 新增独立 Job `windows-qt6-portable`（`Windows Qt6 Portable`，`windows-latest`）：使用 `jurplel/install-qt-action@v4` 安装 Qt `6.6.3`（`host: windows`、`target: desktop`、`arch: win64_msvc2019_64`）、`ilammy/msvc-dev-cmd@v1` 配置 MSVC x64、`ninja` 与 `gettext`、校验 Qt 模块与 `qt_zh_CN.qm` 并配置 `CMAKE_PREFIX_PATH` / `CMAKE_POLICY_VERSION_MINIMUM=3.5`、以 `-Davisynth=disabled -Dbestsource=disabled -Dvapoursynth=disabled` 配置 Meson（校验已注册 36 项 `qt-*` 测试）、编译 `aegisub-qt.exe` + 4 个 Qt 测试可执行目标 + `aegisub-gmo`、配置离屏环境（`QT_QPA_PLATFORM=offscreen`、`QT_QUICK_BACKEND=software`、`QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QML2_IMPORT_PATH`、`QT_QPA_FONTDIR=C:/Windows/Fonts`）运行 `meson test -C build --no-rebuild -j1 'qt-*'`、调用 `package_windows.py --zip-out build/aegisub-qt-portable.zip` 生成便携目录与校验和并通过 `actions/upload-artifact@v4` 上传 `aegisub-qt-portable.zip` 与 `aegisub-qt-portable.zip.sha256`。
+- **`src/qt_ui/packaging/package_windows.py` CI 适配**：
+  - `toolchain()` 优先读取 `VCToolsInstallDir` / `PATH`（定位 `dumpbin.exe`）与 `VCToolsRedistDir`（定位 x64 `Microsoft.VC*.CRT`），缺失时再回退 `vswhere`（兼容不同 VS 版本与 GitHub runner）；
+  - 新增可选 `--zip-out` 参数：打包 `aegisub-qt-portable/` 目录为 ZIP 并生成同名 `.sha256` 校验文件。
+- **本机验证结果**：
+  - `.github/workflows/ci.yml` 经 Python `yaml.safe_load` 校验语法合法（`YAML valid: True`）；4 个修改文件全部为纯 LF 换行符；
+  - `.build-tools\reconfigure.bat` EXIT 0，确认注册全部 **36/36** 项 `qt-*` 测试；Qt 单目标与全量双轨构建均 EXIT 0；
+  - 全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **36/36 PASS**；
+  - 零 wx 审计（[audit_wx.py](../.build-tools/stage37/audit_wx.py)）**165/165** Qt TU、0 wx 头/宏/PCH、`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）；
+  - 本机实跑 `package_windows.py --qt-dir .build-tools\qt6\6.6.3\msvc2019_64 --build-dir build --zip-out .build-tools\dist\aegisub-qt-portable.zip` EXIT 0：579 文件 / 74 PE / 73 DLL / 0 未解析 / 0 wx 导入，生成 `aegisub-qt-portable.zip`（60,934,356 字节）及 `.sha256`（`3e6e40d8dd41868d50ec5b7ab7727d754fda12901d0e5a40c9b3bfda78385a42`），并单独验证 `VCToolsRedistDir` 自动定位路径通过。
+
 ## Stage 37：卡拉 OK 进阶闭环（`edit/line/split/by_karaoke` + `Audio/Auto/Commit` + `Kanji Timer`）
 
 基线：Stage 36B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

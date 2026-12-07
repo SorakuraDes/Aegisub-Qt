@@ -1411,7 +1411,7 @@ int SubtitleGridModel::insertBefore(int row) {
     return selectLine(line);
 }
 
-int SubtitleGridModel::insertAfter(int row) {
+int SubtitleGridModel::insertAfter(int row, bool clampToFollowing) {
     if (!file_)
         return -1;
     if (all_rows_.empty())
@@ -1423,12 +1423,14 @@ int SubtitleGridModel::insertAfter(int row) {
     auto *line = new AssDialogue;
     line->Style = current->Style;
     // Same rule as subtitle/insert/after: start where the current line ends,
-    // limit the duration so it does not run into the next line.
+    // optionally limiting the duration so it does not run into a later line.
     line->Start = current->End;
     agi::Time end = line->Start + defaultDurationMs();
-    for (auto const &other : file_->Events) {
-        if (other.Start >= line->Start)
-            end = std::min<agi::Time>(end, other.Start);
+    if (clampToFollowing) {
+        for (auto const &other : file_->Events) {
+            if (other.Start >= line->Start)
+                end = std::min<agi::Time>(end, other.Start);
+        }
     }
     line->End = std::max<agi::Time>(end, line->Start);
 

@@ -182,8 +182,9 @@ public:
     /// subtitle/insert/before does it in the wx frontend.
     /// @return index of the new row, or -1 on failure
     Q_INVOKABLE int insertBefore(int row);
-    /// Insert a new line after `row`, times derived like subtitle/insert/after.
-    Q_INVOKABLE int insertAfter(int row);
+    /// Insert a new line after `row`, times derived like subtitle/insert/after
+    /// (when `clampToFollowing` is true) or `grid/line/next/create` (false).
+    Q_INVOKABLE int insertAfter(int row, bool clampToFollowing = true);
     /// Deep-copy line `row` and insert the copy directly after it.
     Q_INVOKABLE int duplicateRow(int row);
     /// Deep-copy every selected line in one commit; the copies become the
