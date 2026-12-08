@@ -5,6 +5,7 @@
 #include <libaegisub/exception.h>
 
 #include "aegisub_core.h"
+#include "asr/asr_vm.h"
 #include "qt_background_runner.h"
 #include "automation/automation_vm.h"
 #include "audio_waveform_item.h"
@@ -172,6 +173,7 @@ int runStage36AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage36BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage37IntegrationTest(QQmlApplicationEngine &engine);
 int runStage40IntegrationTest(QQmlApplicationEngine &engine);
+int runStage41IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -227,6 +229,7 @@ int main(int argc, char *argv[]) {
     bool stage36BTest = false;
     bool stage37Test = false;
     bool stage40Test = false;
+    bool stage41Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -276,6 +279,7 @@ int main(int argc, char *argv[]) {
         stage36BTest |= QByteArray(argv[i]) == "--stage36b";
         stage37Test |= QByteArray(argv[i]) == "--stage37";
         stage40Test |= QByteArray(argv[i]) == "--stage40";
+        stage41Test |= QByteArray(argv[i]) == "--stage41";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -363,6 +367,7 @@ int main(int argc, char *argv[]) {
     AlignVideoViewModel alignVideoVM(script, gridModel, videoVM);
     propertiesVM.setVideoViewModel(&videoVM);
     AudioViewModel audioVM(&script, &gridModel, &undoManager);
+    AsrViewModel asrVM(&script, &gridModel, &audioVM, &undoManager, &i18n);
     // Stage 19B: karaoke split/timing view model. It shares the wx-free
     // AssKaraoke parser and auditions syllables through AudioViewModel.
     KaraokeViewModel karaokeVM(&script, &gridModel, &audioVM, &undoManager);
@@ -435,6 +440,8 @@ int main(int argc, char *argv[]) {
                      &karaokeVM, &KaraokeViewModel::handleDocumentReload);
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &kanjiTimerVM, &KanjiTimerViewModel::open);
+    QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
+                     &asrVM, &AsrViewModel::handleDocumentReload);
     // The edit box recaptures the Show Original reference for the new document.
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &editBoxVM, &EditBoxViewModel::handleDocumentReload);
@@ -466,6 +473,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterUncreatableType<VisualToolsViewModel>(
         "Aegisub", 1, 0, "VisualToolsViewModel",
         QStringLiteral("Use the visualToolsVM context property"));
+    qmlRegisterUncreatableType<AsrViewModel>(
+        "Aegisub", 1, 0, "AsrViewModel",
+        QStringLiteral("Use the asrVM context property"));
 
     QQmlApplicationEngine engine;
     WindowsFramelessHelper framelessHelper;
@@ -508,6 +518,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("videoVM", &videoVM);
     engine.rootContext()->setContextProperty("visualToolsVM", &visualToolsVM);
     engine.rootContext()->setContextProperty("audioVM", &audioVM);
+    engine.rootContext()->setContextProperty("asrVM", &asrVM);
     engine.rootContext()->setContextProperty("karaokeVM", &karaokeVM);
     engine.rootContext()->setContextProperty("kanjiTimerVM", &kanjiTimerVM);
     engine.rootContext()->setContextProperty("shiftTimesVM", &shiftTimesVM);
@@ -642,6 +653,7 @@ int main(int argc, char *argv[]) {
     if (stage36BTest) return runStage36BIntegrationTest(engine);
     if (stage37Test) return runStage37IntegrationTest(engine);
     if (stage40Test) return runStage40IntegrationTest(engine);
+    if (stage41Test) return runStage41IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

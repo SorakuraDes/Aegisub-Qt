@@ -3,9 +3,9 @@ if host_machine.system() != 'windows'
     subdir_done()
 endif
 
-qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick', 'Svg'], required: false)
+qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick', 'Svg', 'Network'], required: false)
 if not qt6_dep.found()
-    message('Qt6 (Core, Gui, Qml, Quick, Svg) not found; skipping Qt6 frontend.')
+    message('Qt6 (Core, Gui, Qml, Quick, Svg, Network) not found; skipping Qt6 frontend.')
     subdir_done()
 endif
 
@@ -78,6 +78,8 @@ qt6_moc = qt6.preprocess(
         'video_viewport_item.h',
         'audio_waveform_item.h',
         'windows_frameless_helper.h',
+        'asr/asr_service.h',
+        'asr/asr_vm.h',
     ),
     include_directories: [include_directories('.')],
     dependencies: qt6_dep,
@@ -132,7 +134,7 @@ if host_machine.system() == 'windows'
         command: [qt_isolate_python, ass_isolate_source, '@INPUT@', '@OUTPUT@'],
     )
     qt_fonts_deps += [cc.find_library('gdi32'), cc.find_library('dwrite')]
-    qt_win_deps += [cc.find_library('dwmapi'), cc.find_library('user32'), cc.find_library('shell32')]
+    qt_win_deps += [cc.find_library('dwmapi'), cc.find_library('user32'), cc.find_library('shell32'), cc.find_library('crypt32')]
 endif
 
 ass_qt_core = static_library('ass_qt_core',
@@ -251,6 +253,10 @@ qt_frontend = static_library('qt-frontend',
         'video_viewport_item.cpp',
         'audio_waveform_item.cpp',
         'windows_frameless_helper.cpp',
+        'asr/asr_audio_exporter.cpp',
+        'asr/asr_secret_store.cpp',
+        'asr/asr_service.cpp',
+        'asr/asr_vm.cpp',
         '../version.cpp',
     ),
     qt6_moc,
@@ -335,6 +341,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage36b_integration_test.cpp',
         'stage37_integration_test.cpp',
         'stage40_integration_test.cpp',
+        'stage41_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -541,6 +548,12 @@ test('qt-stage37-kanji-karaoke', stage15_integration_test,
 
 test('qt-stage40-sync-and-zh-tw', stage15_integration_test,
     args: ['--stage40'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage41-ai-auto-timing', stage15_integration_test,
+    args: ['--stage41'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )
