@@ -17,6 +17,7 @@
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -107,6 +108,32 @@ QPoint waveformPoint(QQuickItem *waveform, int ms, AudioViewModel *audio) {
     const double zoom = std::max(1.0, audio->zoomPxPerSec());
     const double x = (ms - audio->viewStartMs()) * zoom / 1000.0;
     return waveform->mapToScene(QPointF(x, waveform->height() * 0.65)).toPoint();
+}
+
+bool writeSilenceWav(const QString &path, int durationSeconds) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    QDataStream out(&file);
+    out.setByteOrder(QDataStream::LittleEndian);
+    const quint32 rate = 8000;
+    const quint32 byteRate = rate * 2;
+    const quint32 dataBytes = rate * 2 * quint32(std::max(1, durationSeconds));
+    out.writeRawData("RIFF", 4);
+    out << quint32(36 + dataBytes);
+    out.writeRawData("WAVEfmt ", 8);
+    out << quint32(16) << quint16(1) << quint16(1) << rate << byteRate << quint16(2) << quint16(16);
+    out.writeRawData("data", 4);
+    out << dataBytes;
+    const QByteArray chunk(16000, '\0');
+    quint32 remaining = dataBytes;
+    while (remaining > 0) {
+        const qint64 n = qMin<qint64>(chunk.size(), remaining);
+        if (out.writeRawData(chunk.constData(), int(n)) != int(n))
+            return false;
+        remaining -= quint32(n);
+    }
+    return out.status() == QDataStream::Ok;
 }
 
 } // namespace
@@ -710,6 +737,84 @@ int runStage37IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(prefs->setOption(QStringLiteral("Audio/Medusa Timing Hotkeys"), false),
           "cannot restore Audio/Medusa Timing Hotkeys");
     video->closeVideo();
+    audio->closeAudio();
+    settle();
+
+    // -------------------------------------------------------------------------
+    // 6. Stage 39B: Selecting an untimed line (Start=0, End=0) must NOT jump
+    //    the audio viewport or reset playhead back to 0:00, while timed lines
+    //    still auto-scroll into view as before.
+    // -------------------------------------------------------------------------
+    const QString scrollWavPath = tempDir.filePath(QStringLiteral("stage37-65s.wav"));
+    const QString scrollAssPath = tempDir.filePath(QStringLiteral("stage37-untimed-scroll.ass"));
+    const QByteArray scrollAssContent =
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 640\n"
+        "PlayResY: 360\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:05.00,0:00:07.00,Default,,0,0,0,,Timed early line\n"
+        "Dialogue: 0,0:00:00.00,0:00:00.00,Default,,0,0,0,,Untimed line\n"
+        "Dialogue: 0,0:00:50.00,0:00:52.00,Default,,0,0,0,,Timed 50s line\n"
+        "Dialogue: 0,0:00:00.00,0:00:00.00,Default,,0,0,0,,Second untimed line\n";
+    CHECK(writeSilenceWav(scrollWavPath, 65) && writeBytes(scrollAssPath, scrollAssContent),
+          "cannot write Stage 39B scroll fixtures");
+    CHECK(document->openLocalPath(scrollAssPath), "cannot open stage37-untimed-scroll.ass");
+    CHECK(audio->openLocalPath(scrollWavPath), "cannot open 65s wav:" << audio->lastError());
+    settle(80);
+    CHECK(audio->durationMs() >= 60000, "unexpected wav duration:" << audio->durationMs());
+
+    // Scroll timeline to 30s with followPlayhead enabled, then select untimed row 1.
+    const bool origFollowPlayhead = audio->followPlayhead();
+    audio->setFollowPlayhead(true);
+    settle();
+    CHECK(audio->followPlayhead(), "expected followPlayhead true after enabling");
+    audio->scrollByMs(30000 - audio->viewStartMs());
+    settle();
+    const int midViewStart = audio->viewStartMs();
+    const int playheadBeforeUntimed = audio->playbackTimeMs();
+    CHECK(midViewStart >= 25000 && midViewStart <= 35000,
+          "failed to scroll audio viewport to ~30s:" << midViewStart);
+
+    grid->selectSingle(1);
+    settle();
+    CHECK(audio->activeStartMs() == 0 && audio->activeEndMs() == 0,
+          "expected untimed row 1 active range 0..0:" << audio->activeStartMs() << audio->activeEndMs());
+    CHECK(audio->viewStartMs() == midViewStart,
+          "selecting untimed line jumped audio viewport from" << midViewStart << "to" << audio->viewStartMs());
+    CHECK(audio->playbackTimeMs() == playheadBeforeUntimed,
+          "selecting untimed line unexpectedly reset playhead:" << audio->playbackTimeMs());
+
+    // Selecting a timed line at 50s must auto-scroll the viewport into view.
+    grid->selectSingle(2);
+    settle();
+    const int lateViewStart = audio->viewStartMs();
+    CHECK(lateViewStart != midViewStart
+              && 50000 >= lateViewStart
+              && 52000 <= lateViewStart + audio->visibleMs(),
+          "timed 50s line did not auto-scroll into view:" << lateViewStart << audio->visibleMs());
+    CHECK(audio->playbackTimeMs() == 50000,
+          "timed 50s line did not park playhead at 50000:" << audio->playbackTimeMs());
+
+    // Selecting another untimed line from ~50s (with followPlayhead disabled) must keep the viewport around 50s.
+    audio->setFollowPlayhead(false);
+    settle();
+    grid->selectSingle(3);
+    settle();
+    CHECK(audio->viewStartMs() == lateViewStart,
+          "selecting second untimed line jumped viewport from" << lateViewStart << "to" << audio->viewStartMs());
+
+    // Selecting timed row 0 (5s..7s) still auto-scrolls back to that range.
+    grid->selectSingle(0);
+    settle();
+    CHECK(5000 >= audio->viewStartMs() && 7000 <= audio->viewStartMs() + audio->visibleMs(),
+          "timed 5s line did not auto-scroll into view:" << audio->viewStartMs() << audio->visibleMs());
+
+    audio->setFollowPlayhead(origFollowPlayhead);
     audio->closeAudio();
     settle();
 

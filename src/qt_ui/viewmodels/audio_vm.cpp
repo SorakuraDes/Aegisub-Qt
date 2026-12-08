@@ -1177,6 +1177,11 @@ void AudioViewModel::onRestored() {
 void AudioViewModel::syncViewportAndPlayheadToActiveLine() {
     if (!hasAudio())
         return;
+    // Untimed lines (Start == 0 && End == 0) have no valid timing range yet;
+    // keep the waveform viewport and playhead at their current positions so
+    // clicking an untimed line does not jump the timeline back to 0:00.
+    if (active_start_ms_ <= 0 && active_end_ms_ <= 0)
+        return;
     const int visible = visibleMs();
     const bool outside = active_end_ms_ < view_start_ms_
         || active_start_ms_ > view_start_ms_ + visible;

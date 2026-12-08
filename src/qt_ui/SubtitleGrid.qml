@@ -517,7 +517,7 @@ Rectangle {
                     gridModel.selectSingle(docRow)
                     if (videoVM.hasVideo)
                         videoVM.seekToActiveLine()
-                    if (audioVM.hasAudio)
+                    if (audioVM.hasAudio && (audioVM.activeEndMs > audioVM.activeStartMs || audioVM.activeStartMs > 0))
                         audioVM.centerOnActiveLine()
                 }
             }

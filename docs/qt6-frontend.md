@@ -6,6 +6,21 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 39B：修复点选无时间信息行时音频时间轴回跳 & 便携打包防低完整性标签回归
+
+基线：Stage 39 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 或根 `meson.build`。
+
+- **原版契约核对（`src/audio_display.cpp` / `src/audio_timing_dialogue.cpp` / `src/audio_box.cpp` / `src/base_grid.cpp`）**：
+  - `AudioTimingControllerDialogue::Revert()` 调用 `TimeableLine::SetLine(new_line)`：当已有活动行且新行 `End <= 0`（如 `Start == 0 && End == 0`）时，仅更新内部指针而不重置 `marker1`/`marker2` 或触发 `AnnounceUpdatedPrimaryRange()`；`GetIdealVisibleTimeRange()` 与 `AudioDisplay::ScrollTimeRangeInView()` 不会在单选无时间行时将视口拉回 `0:00`。
+- **点选未打轴行保持音频视口与播放头位置**：
+  - [audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp)：`syncViewportAndPlayheadToActiveLine()` 在 `active_start_ms_ <= 0 && active_end_ms_ <= 0` 时直接返回，不再调用 `centerOnActiveLine()` 也不将 `playback_time_ms_` 重置为 `0`（避免无有效起始/结束时间的行把音频时间轴拉回开头）；已有有效时间区间（`End > Start` 或 `Start > 0`）的字幕行仍保持既有自动滚屏至可见区间与停靠播放头的行为不变。
+  - [SubtitleGrid.qml](../src/qt_ui/SubtitleGrid.qml)：`onDoubleClicked` 同步仅在活动行具有有效时间（`activeEndMs > activeStartMs || activeStartMs > 0`）时调用 `audioVM.centerOnActiveLine()`。
+- **便携打包低完整性标签检测与自动重置**：
+  - [package_windows.py](../src/qt_ui/packaging/package_windows.py)：在 Windows 平台打包输出落盘后新增 `has_low_integrity_label()` 与 `ensure_medium_integrity()`，通过 `icacls` 检测输出 `aegisub-qt.exe` 是否继承 `Low Mandatory Level`（含 `S-1-16-4096` 与中英文标签）；若检测到则自动尝试执行 `icacls <dir> /setintegritylevel M /T /C /Q` 与 `icacls <dir> /setintegritylevel (OI)(CI)M /Q` 并复检，若因当前打包进程自身处于 Low IL 而未能提权则输出明确 `WARNING` 与修复命令并记录至 `.build-tools/stage28b/integrity-warning.log`。
+- **回归测试、构建与零 wx 审计**：
+  - 扩展 [stage37_integration_test.cpp](../src/qt_ui/stage37_integration_test.cpp)（第 6 节）：使用 65 秒静音 WAV 验证在 `followPlayhead` 开启与关闭两种状态下，将视口滚至 30s / 50s 后点选 `Start = 0, End = 0` 行时 `viewStartMs` 与 `playbackTimeMs` 均保持原处不回跳，点选 50s / 5s 有效时间行仍正常自动滚屏。
+  - 双轨构建 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **36/36 PASS**；零 wx 审计 **165/165** Qt TU、0 wx 头/宏/PCH、`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入（`ZERO-WX AUDIT: PASS`）；`package_windows.py` 打包（579 文件 / 74 PE / 73 DLL / 0 未解析 / 0 wx 导入）与完整性检测/重置逻辑验证通过。
+
 ## Stage 39：修复 `audio/commit` 自动跳转下一行与 `Audio/Next Line on Commit` 开关接入
 
 基线：Stage 38 之后（保留工作区 Stage 38 未提交改动）。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、`meson.build` 与 `.github/workflows/ci.yml`。

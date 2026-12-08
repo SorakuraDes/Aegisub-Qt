@@ -21,6 +21,7 @@ CRT_DLL = re.compile(r"(?:concrt|msvcp|vccorlib|vcruntime|vcomp)\d.*\.dll")
 WX_DLL = re.compile(r"(?:lib)?wx.*\.dll", re.IGNORECASE)
 IMPORT = re.compile(r"^\s{4}([^\s/\\]+\.dll)\s*$", re.IGNORECASE | re.MULTILINE)
 API_SET = re.compile(r"(?:api|ext)-ms-win-[a-z0-9-]+-l\d+-\d+-\d+\.dll")
+LOW_INTEGRITY_MARKERS = ("low mandatory level", "s-1-16-4096", "低强制级别", "低強制層級")
 # Explicit OS imports. A DLL found in System32 alone may be a globally installed
 # redistributable, and must not satisfy an app-local import.
 SYSTEM_DLLS = set("""
@@ -242,6 +243,51 @@ def audit_dependencies(args, package, env):
     return len(imports), len(dlls)
 
 
+def has_low_integrity_label(path, env):
+    if not shutil.which("icacls", path=env.get("PATH")):
+        return None, "icacls not found"
+    result = native(["icacls", str(path)], env)
+    if result.returncode:
+        return None, result.stdout
+    lowered = result.stdout.lower()
+    return any(marker in lowered for marker in LOW_INTEGRITY_MARKERS), result.stdout
+
+
+def ensure_medium_integrity(package_dir, exe_path, env):
+    if sys.platform != "win32":
+        return None
+    is_low, output = has_low_integrity_label(exe_path, env)
+    if is_low is None:
+        warning = f"WARNING: Could not verify integrity level for {exe_path}: {output.strip()}"
+        print(warning, file=sys.stderr)
+        return warning + "\n"
+    if not is_low:
+        return None
+
+    # Reset existing files/subdirectories first, then set inheritable Medium IL
+    # on the package root so runtime data created alongside the exe stays Medium.
+    reset_tree = native(["icacls", str(package_dir), "/setintegritylevel", "M", "/T", "/C", "/Q"], env)
+    reset_root = native(["icacls", str(package_dir), "/setintegritylevel", "(OI)(CI)M", "/Q"], env)
+    still_low, recheck_output = has_low_integrity_label(exe_path, env)
+    if still_low is False and reset_tree.returncode == 0 and reset_root.returncode == 0:
+        note = f"Integrity level: reset Low Mandatory Level to Medium on {package_dir}"
+        print(note)
+        return note + "\n"
+
+    warning = (
+        f"WARNING: {exe_path} still has Low Mandatory Level; portable builds launched "
+        f"with Low IL cannot save files to Desktop/Documents. Run from a Medium-IL shell: "
+        f'icacls "{package_dir}" /setintegritylevel M /T && icacls "{package_dir}" /setintegritylevel (OI)(CI)M'
+    )
+    print(warning, file=sys.stderr)
+    detail = "\n".join(part.strip() for part in (reset_tree.stdout, reset_root.stdout, recheck_output) if part.strip())
+    if detail:
+        (AUDIT / "integrity-warning.log").write_text(
+            f"{warning}\n\n{detail}\n", encoding="utf-8", newline="\n"
+        )
+    return warning + "\n"
+
+
 def write_zip(package_dir, zip_out):
     zip_out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -308,12 +354,14 @@ def main():
             if previous.exists():
                 previous.rename(OUTPUT)
             raise
+    integrity_note = ensure_medium_integrity(OUTPUT, OUTPUT / EXE, os.environ) or ""
     zip_note = ""
     if args.zip_out:
         sha_path, digest = write_zip(OUTPUT, args.zip_out)
         zip_note = f"ZIP: {args.zip_out} ({args.zip_out.stat().st_size} bytes, sha256={digest}, {sha_path.name})\n"
     summary = (f"{len(files)} files, {size} bytes ({size / 2**20:.2f} MiB)\n"
-               f"{images} PE images, {dlls} DLLs, 0 unresolved imports, 0 wx DLLs/imports\n")
+               f"{images} PE images, {dlls} DLLs, 0 unresolved imports, 0 wx DLLs/imports\n"
+               f"{integrity_note}")
     (AUDIT / "package-summary.txt").write_text(summary, encoding="utf-8", newline="\n")
     print(f"{OUTPUT}\n{summary}{zip_note}", end="")
 
