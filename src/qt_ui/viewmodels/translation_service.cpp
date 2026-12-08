@@ -979,6 +979,165 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
                    traditional ? QStringLiteral("來源：") : QStringLiteral("源："));
         addQtLabel("Dest: ",
                    traditional ? QStringLiteral("目標：") : QStringLiteral("目标："));
+        // Stage 41: Experimental AI Auto-Timing.
+        addQtLabel("AI Auto-Timing (Experimental)...",
+                   traditional ? QStringLiteral("AI 自動打軸（實驗性）...") : QStringLiteral("AI 自动打轴（实验性）..."));
+        addQtLabel("AI Auto-Timing (Experimental)",
+                   traditional ? QStringLiteral("AI 自動打軸（實驗性）") : QStringLiteral("AI 自动打轴（实验性）"));
+        addQtLabel("AI Auto-Timing",
+                   traditional ? QStringLiteral("AI 自動打軸") : QStringLiteral("AI 自动打轴"));
+        addQtLabel("Experimental",
+                   traditional ? QStringLiteral("實驗性") : QStringLiteral("实验性"));
+        addQtLabel("Open AI Auto-Timing (Experimental)",
+                   traditional ? QStringLiteral("開啟 AI 自動打軸（實驗性）") : QStringLiteral("打开 AI 自动打轴（实验性）"));
+        addQtLabel("Cloud / Compatible API",
+                   traditional ? QStringLiteral("雲端 / 相容 API") : QStringLiteral("云端 / 兼容 API"));
+        addQtLabel("Local CLI Engine",
+                   traditional ? QStringLiteral("本機 CLI 引擎") : QStringLiteral("本地 CLI 引擎"));
+        addQtLabel("Load an audio or video file first to enable AI Auto-Timing.",
+                   traditional ? QStringLiteral("請先載入音訊或視訊檔案以啟用 AI 自動打軸。") : QStringLiteral("请先加载音频或视频文件以启用 AI 自动打轴。"));
+        addQtLabel("No audio loaded",
+                   traditional ? QStringLiteral("未載入音訊") : QStringLiteral("未加载音频"));
+        addQtLabel("No valid selection",
+                   traditional ? QStringLiteral("無有效選區") : QStringLiteral("无有效选区"));
+        addQtLabel("Base URL",
+                   traditional ? QStringLiteral("介面網址 (Base URL)") : QStringLiteral("接口地址 (Base URL)"));
+        addQtLabel("API Key",
+                   traditional ? QStringLiteral("API 金鑰") : QStringLiteral("API 密钥"));
+        addQtLabel("Show",
+                   traditional ? QStringLiteral("顯示") : QStringLiteral("显示"));
+        addQtLabel("Hide",
+                   traditional ? QStringLiteral("隱藏") : QStringLiteral("隐藏"));
+        addQtLabel("Save API key (Windows DPAPI encrypted)",
+                   traditional ? QStringLiteral("儲存 API 金鑰（Windows DPAPI 加密）") : QStringLiteral("保存 API 密钥（Windows DPAPI 加密）"));
+        addQtLabel("Session-only by default; saved keys are encrypted with Windows DPAPI.",
+                   traditional ? QStringLiteral("預設僅於目前工作階段保留；勾選儲存後將使用 Windows DPAPI 加密儲存。") : QStringLiteral("默认仅在当前会话保留；勾选保存后将使用 Windows DPAPI 加密存储。"));
+        addQtLabel("Model", QStringLiteral("模型"));
+        addQtLabel("Prompt",
+                   traditional ? QStringLiteral("提示詞") : QStringLiteral("提示词"));
+        addQtLabel("Optional context or glossary hint",
+                   traditional ? QStringLiteral("可選上下文或術語表提示") : QStringLiteral("可选上下文或术语表提示"));
+        addQtLabel("CLI Preset",
+                   traditional ? QStringLiteral("CLI 預設") : QStringLiteral("CLI 预设"));
+        addQtLabel("whisper.cpp (whisper-cli)", QStringLiteral("whisper.cpp (whisper-cli)"));
+        addQtLabel("Custom CLI",
+                   traditional ? QStringLiteral("自訂 CLI") : QStringLiteral("自定义 CLI"));
+        addQtLabel("Executable",
+                   traditional ? QStringLiteral("可執行檔") : QStringLiteral("可执行文件"));
+        addQtLabel("Browse...",
+                   traditional ? QStringLiteral("瀏覽...") : QStringLiteral("浏览..."));
+        addQtLabel("Model File",
+                   traditional ? QStringLiteral("模型檔案") : QStringLiteral("模型文件"));
+        addQtLabel("Extra Arguments",
+                   traditional ? QStringLiteral("額外參數") : QStringLiteral("附加参数"));
+        addQtLabel("Arguments Template",
+                   traditional ? QStringLiteral("參數範本") : QStringLiteral("参数模板"));
+        addQtLabel("Placeholders: {audio}, {model}, {lang}, {out_json}, {out_srt}, {out_dir}",
+                   traditional ? QStringLiteral("可用預留位置：{audio}, {model}, {lang}, {out_json}, {out_srt}, {out_dir}") : QStringLiteral("可用占位符：{audio}, {model}, {lang}, {out_json}, {out_srt}, {out_dir}"));
+        addQtLabel("Show Log",
+                   traditional ? QStringLiteral("顯示日誌") : QStringLiteral("显示日志"));
+        addQtLabel("Hide Log",
+                   traditional ? QStringLiteral("隱藏日誌") : QStringLiteral("隐藏日志"));
+        addQtLabel("Process Log",
+                   traditional ? QStringLiteral("行程日誌") : QStringLiteral("进程日志"));
+        addQtLabel("Clear Log",
+                   traditional ? QStringLiteral("清除日誌") : QStringLiteral("清空日志"));
+        addQtLabel("Select ASR Executable",
+                   traditional ? QStringLiteral("選擇 ASR 可執行檔") : QStringLiteral("选择 ASR 可执行文件"));
+        addQtLabel("Select ASR Model",
+                   traditional ? QStringLiteral("選擇 ASR 模型檔案") : QStringLiteral("选择 ASR 模型文件"));
+        addQtLabel("Executable files",
+                   traditional ? QStringLiteral("可執行檔") : QStringLiteral("可执行文件"));
+        addQtLabel("Model files",
+                   traditional ? QStringLiteral("模型檔案") : QStringLiteral("模型文件"));
+        addQtLabel("Audio Range",
+                   traditional ? QStringLiteral("音訊範圍") : QStringLiteral("音频范围"));
+        addQtLabel("Full Audio",
+                   traditional ? QStringLiteral("全部音訊") : QStringLiteral("全部音频"));
+        addQtLabel("Selection",
+                   traditional ? QStringLiteral("目前選區") : QStringLiteral("当前选区"));
+        addQtLabel("Language",
+                   traditional ? QStringLiteral("語言") : QStringLiteral("语言"));
+        addQtLabel("Write Mode",
+                   traditional ? QStringLiteral("寫入方式") : QStringLiteral("写入方式"));
+        addQtLabel("Append to script",
+                   traditional ? QStringLiteral("附加至腳本末尾") : QStringLiteral("追加到脚本末尾"));
+        addQtLabel("Insert after active line",
+                   traditional ? QStringLiteral("插入至目前行之後") : QStringLiteral("插入到当前行之后"));
+        addQtLabel("Replace selection",
+                   traditional ? QStringLiteral("取代選取行") : QStringLiteral("替换选中行"));
+        addQtLabel("Target Style",
+                   traditional ? QStringLiteral("目標樣式") : QStringLiteral("目标样式"));
+        addQtLabel("Start Recognition",
+                   traditional ? QStringLiteral("開始辨識") : QStringLiteral("开始识别"));
+        addQtLabel("Exporting audio...",
+                   traditional ? QStringLiteral("正在匯出音訊…") : QStringLiteral("正在导出音频…"));
+        addQtLabel("Starting recognition...",
+                   traditional ? QStringLiteral("正在啟動辨識…") : QStringLiteral("正在启动识别…"));
+        addQtLabel("Uploading audio...",
+                   traditional ? QStringLiteral("正在上傳音訊…") : QStringLiteral("正在上传音频…"));
+        addQtLabel("Waiting for transcription...",
+                   traditional ? QStringLiteral("正在等待轉錄結果…") : QStringLiteral("正在等待转写结果…"));
+        addQtLabel("Running local ASR engine...",
+                   traditional ? QStringLiteral("正在執行本機 ASR 引擎…") : QStringLiteral("正在运行本地 ASR 引擎…"));
+        addQtLabel("Recognizing speech...",
+                   traditional ? QStringLiteral("正在辨識語音…") : QStringLiteral("正在识别语音…"));
+        addQtLabel("Cancelling...",
+                   traditional ? QStringLiteral("正在取消…") : QStringLiteral("正在取消…"));
+        addQtLabel("Cancelled.",
+                   traditional ? QStringLiteral("已取消。") : QStringLiteral("已取消。"));
+        addQtLabel("Recognized %1 line(s) in %2 s.",
+                   traditional ? QStringLiteral("已辨識 %1 行，耗時 %2 秒。") : QStringLiteral("已识别 %1 行，耗时 %2 秒。"));
+        addQtLabel("No speech segments were recognized.",
+                   traditional ? QStringLiteral("未辨識到有效語音片段。") : QStringLiteral("未识别到有效语音片段。"));
+        addQtLabel("Failed to write recognized lines to subtitle script.",
+                   traditional ? QStringLiteral("無法將辨識結果寫入字幕腳本。") : QStringLiteral("无法将识别结果写入字幕脚本。"));
+        addQtLabel("No audio is loaded.",
+                   traditional ? QStringLiteral("未載入音訊。") : QStringLiteral("未加载音频。"));
+        addQtLabel("The loaded audio stream is empty.",
+                   traditional ? QStringLiteral("目前音訊串流為空。") : QStringLiteral("当前音频流为空。"));
+        addQtLabel("Selected audio range is empty.",
+                   traditional ? QStringLiteral("所選音訊範圍為空。") : QStringLiteral("所选音频范围为空。"));
+        addQtLabel("Selected audio range contains no samples.",
+                   traditional ? QStringLiteral("所選音訊範圍不包含任何取樣。") : QStringLiteral("所选音频范围不包含任何采样。"));
+        addQtLabel("Audio is still decoding. Please wait until decoding finishes.",
+                   traditional ? QStringLiteral("音訊仍在解碼中，請等待解碼完成後重試。") : QStringLiteral("音频仍在解码中，请等待解码完成后重试。"));
+        addQtLabel("Failed to create temporary directory for ASR audio export.",
+                   traditional ? QStringLiteral("無法建立用於匯出 ASR 音訊的暫存目錄。") : QStringLiteral("无法创建用于导出 ASR 音频的临时目录。"));
+        addQtLabel("Failed to write temporary WAV file: %1",
+                   traditional ? QStringLiteral("寫入暫存 WAV 檔案失敗：%1") : QStringLiteral("写入临时 WAV 文件失败：%1"));
+        addQtLabel("Failed to read decoded audio samples.",
+                   traditional ? QStringLiteral("讀取已解碼的音訊取樣失敗。") : QStringLiteral("读取已解码的音频采样失败。"));
+        addQtLabel("Failed to finalize WAV header: %1",
+                   traditional ? QStringLiteral("寫入 WAV 檔頭失敗：%1") : QStringLiteral("写入 WAV 文件头失败：%1"));
+        addQtLabel("Input WAV file does not exist or cannot be read.",
+                   traditional ? QStringLiteral("輸入 WAV 檔案不存在或無法讀取。") : QStringLiteral("输入 WAV 文件不存在或无法读取。"));
+        addQtLabel("Invalid API Base URL. Please enter an http:// or https:// URL.",
+                   traditional ? QStringLiteral("無效的 API 網址，請輸入 http:// 或 https:// URL。") : QStringLiteral("无效的 API 地址，请输入 http:// 或 https:// URL。"));
+        addQtLabel("Please enter a model name.",
+                   traditional ? QStringLiteral("請輸入模型名稱。") : QStringLiteral("请输入模型名称。"));
+        addQtLabel("Failed to read WAV file: %1",
+                   traditional ? QStringLiteral("讀取 WAV 檔案失敗：%1") : QStringLiteral("读取 WAV 文件失败：%1"));
+        addQtLabel("ASR HTTP error: %1",
+                   traditional ? QStringLiteral("ASR HTTP 錯誤：%1") : QStringLiteral("ASR HTTP 错误：%1"));
+        addQtLabel("ASR network error: %1",
+                   traditional ? QStringLiteral("ASR 網路錯誤：%1") : QStringLiteral("ASR 网络错误：%1"));
+        addQtLabel("Failed to parse ASR response: %1",
+                   traditional ? QStringLiteral("解析 ASR 回應失敗：%1") : QStringLiteral("解析 ASR 响应失败：%1"));
+        addQtLabel("Failed to create temporary directory for ASR CLI output.",
+                   traditional ? QStringLiteral("無法建立用於 ASR CLI 輸出的暫存目錄。") : QStringLiteral("无法创建用于 ASR CLI 输出的临时目录。"));
+        addQtLabel("ASR executable not found: %1",
+                   traditional ? QStringLiteral("找不到 ASR 可執行檔：%1") : QStringLiteral("未找到 ASR 可执行文件：%1"));
+        addQtLabel("Whisper model file not found: %1",
+                   traditional ? QStringLiteral("找不到 Whisper 模型檔案：%1") : QStringLiteral("未找到 Whisper 模型文件：%1"));
+        addQtLabel("Failed to start ASR process: %1",
+                   traditional ? QStringLiteral("啟動 ASR 行程失敗：%1") : QStringLiteral("启动 ASR 进程失败：%1"));
+        addQtLabel("ASR process crashed or exited abnormally (%1)",
+                   traditional ? QStringLiteral("ASR 行程當機或異常結束（%1）") : QStringLiteral("ASR 进程崩溃或异常退出（%1）"));
+        addQtLabel("ASR process exited with code %1",
+                   traditional ? QStringLiteral("ASR 行程已結束，結束代碼 %1") : QStringLiteral("ASR 进程退出，返回码 %1"));
+        addQtLabel("Failed to parse ASR CLI output: %1",
+                   traditional ? QStringLiteral("解析 ASR CLI 輸出失敗：%1") : QStringLiteral("解析 ASR CLI 输出失败：%1"));
     }
     catalog = std::move(next);
     return true;

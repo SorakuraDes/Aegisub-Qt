@@ -26,6 +26,7 @@
     <file>LogWindow.qml</file>
     <file>PropertiesWindow.qml</file>
     <file>ColorPickerDialog.qml</file>
+    <file>AiAutoTimingDialog.qml</file>
     <file>AlignVideoDialog.qml</file>
     <file>DummyVideoDialog.qml</file>
     <file>AutosaveDialog.qml</file>

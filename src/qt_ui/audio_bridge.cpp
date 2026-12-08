@@ -351,6 +351,21 @@ int64_t AudioBridge::DecodedSamples() const {
     return impl_->provider ? impl_->provider->GetDecodedSamples() : 0;
 }
 
+bool AudioBridge::ReadInt16Mono(int64_t start_sample, int64_t count, std::vector<int16_t> &out) const {
+    if (!impl_->provider || count < 0)
+        return false;
+    out.resize(size_t(count));
+    if (count == 0)
+        return true;
+    try {
+        impl_->provider->GetInt16MonoAudio(out.data(), start_sample, count);
+        return true;
+    } catch (...) {
+        std::fill(out.begin(), out.end(), int16_t(0));
+        return false;
+    }
+}
+
 void AudioBridge::ComputeSpectrum(int64_t start, int64_t end, int width,
                                   std::vector<float> &levels) const try {
     levels.clear();

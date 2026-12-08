@@ -358,6 +358,7 @@ ApplicationWindow {
         returnVideoToMain(false, false)
         resampleDialog.close()
         kanjiTimerDialog.close()
+        aiAutoTimingDialog.close()
         resolutionMismatchDialog.close()
         jumpDialog.close()
         detailsDialog.close()
@@ -588,6 +589,8 @@ ApplicationWindow {
             requestAction("quit")
             return
         }
+        if (asrVM.running)
+            asrVM.cancel()
         // Do not leave the auxiliary windows (search, styles, ...) open: they
         // would keep the application alive after the main window closes.
         closeChildWindows()
@@ -642,6 +645,7 @@ ApplicationWindow {
         case "tool/time/postprocess": timingProcessorDialog.openDialog(); break
         case "tool/time/kanji": kanjiTimerDialog.openDialog(); break
         case "time/align": alignVideoDialog.openDialog(); break
+        case "qt/time/ai_auto_timing": aiAutoTimingDialog.openDialog(); break
         case "video/open": videoDialog.open(); break
         case "video/open/dummy": dummyVideoDialog.openDialog(); break
         case "video/details": detailsDialog.refresh(); detailsDialog.open(); break
@@ -886,7 +890,7 @@ ApplicationWindow {
 
         ThemedMenu {
             title: i18n.t("Timing")
-            width: 290
+            width: 320
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Shift Times..."); commandId: "time/shift"}
             CommandMenuItem { text: i18n.t("Timing Post-Processor..."); commandId: "tool/time/postprocess" }
@@ -897,6 +901,11 @@ ApplicationWindow {
                 commandId: "time/align"
                 hotkeyContext: "Subtitle Grid"
                 enabled: videoVM.hasVideo && gridModel.activeRow >= 0
+            }
+            CommandMenuItem {
+                objectName: "aiAutoTimingMenuItem"
+                text: i18n.t("AI Auto-Timing (Experimental)...")
+                commandId: "qt/time/ai_auto_timing"
             }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Snap Start to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/start_video"}
@@ -1135,6 +1144,7 @@ ApplicationWindow {
     TimingProcessorDialog { id: timingProcessorDialog; transientParent: mainWindow }
     KanjiTimerDialog { id: kanjiTimerDialog; transientParent: mainWindow }
     AlignVideoDialog { id: alignVideoDialog; transientParent: mainWindow }
+    AiAutoTimingDialog { id: aiAutoTimingDialog; transientParent: mainWindow }
     Connections {
         target: documentVM
         function onDocumentReloaded() {

@@ -70,6 +70,10 @@ public:
                          std::vector<float> &levels) const;
     int64_t DecodedSamples() const;
 
+    /// Read up to `count` mono 16-bit PCM samples starting at `start_sample`
+    /// into `out`. Returns false if no audio provider is open or `count < 0`.
+    bool ReadInt16Mono(int64_t start_sample, int64_t count, std::vector<int16_t> &out) const;
+
     bool PlayRange(int64_t start_sample, int64_t end_sample, std::string *error);
     void Stop();
     bool IsPlaying() const;

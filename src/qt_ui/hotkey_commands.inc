@@ -74,6 +74,7 @@
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
     command("tool/time/postprocess", "Default", [main] { showCommandUi(main, "tool/time/postprocess"); });
     command("tool/time/kanji", "Default", [main] { showCommandUi(main, "tool/time/kanji"); });
+    command("qt/time/ai_auto_timing", "Default", [main] { showCommandUi(main, "qt/time/ai_auto_timing"); });
     command("time/align", "Subtitle Grid", [main] { showCommandUi(main, "time/align"); },
             [&] { return videoVM.hasVideo() && gridModel.dialogueAt(gridModel.activeRow()); });
     command("time/snap/start_video", "Default", [&] { gridModel.snapToVideo(true); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });

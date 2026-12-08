@@ -89,6 +89,7 @@ public:
     bool spectrumMode() const { return spectrum_mode_; }
     void setSpectrumMode(bool enabled);
     int64_t decodedSamples() const { return bridge_.DecodedSamples(); }
+    const aegisub_qt::AudioBridge &bridge() const { return bridge_; }
     void computeSpectrum(int64_t start, int64_t end, int width, std::vector<float> &levels) const;
     bool hasAudio() const;
     QString audioName() const;
