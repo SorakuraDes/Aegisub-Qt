@@ -86,6 +86,12 @@ Window {
                 Frame {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    background: Rectangle {
+                        radius: themeVM.radiusCard
+                        color: themeVM.surfaceContainerLow
+                        border.width: 1
+                        border.color: themeVM.outlineVariant
+                    }
                     ListView {
                         id: suggestions
                         objectName: "spellCheckerSuggestions"

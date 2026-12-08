@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Dialog {
+ThemedDialog {
     id: progress
     objectName: "automationProgressDialog"
     parent: Overlay.overlay
@@ -14,10 +14,6 @@ Dialog {
     width: Math.max(0, Math.min(parent ? parent.width - 32 : 640, logView.visible ? 640 : 460))
     height: Math.max(0, Math.min(parent ? parent.height - 32 : 425, 160 + (logView.visible ? 225 : 0)))
     title: automationVM.progressTitle || i18n.t("Automation")
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
 
     property bool dismissed: false
     readonly property bool vmVisible: automationVM.progressVisible
@@ -74,8 +70,8 @@ Dialog {
         }
     }
 
-    footer: DialogButtonBox {
-        Button {
+    footer: ThemedDialogButtonBox {
+        ToolDialogButton {
             objectName: "automationProgressCancelButton"
             text: !automationVM.busy ? i18n.t("Close")
                   : automationVM.cancelling ? i18n.t("Cancelling...") : i18n.t("Cancel")

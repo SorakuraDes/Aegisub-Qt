@@ -107,7 +107,7 @@ Window {
             color: themeVM.surfaceContainerLow
             border.color: themeVM.outlineVariant
             border.width: 1
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
 
             ColumnLayout {
                 id: sourceInner
@@ -202,7 +202,7 @@ Window {
             color: themeVM.surfaceContainerLow
             border.color: themeVM.outlineVariant
             border.width: 1
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
 
             ColumnLayout {
                 id: destInner
@@ -296,7 +296,7 @@ Window {
             color: themeVM.surfaceContainerLow
             border.color: themeVM.outlineVariant
             border.width: 1
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
             enabled: root.arChanged
             opacity: enabled ? 1.0 : 0.6
 
@@ -355,7 +355,7 @@ Window {
             color: themeVM.surfaceContainerLow
             border.color: themeVM.outlineVariant
             border.width: 1
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
             enabled: root.marginsEnabled
             opacity: enabled ? 1.0 : 0.6
 

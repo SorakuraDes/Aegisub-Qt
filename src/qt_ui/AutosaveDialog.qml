@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Dialog {
+ThemedDialog {
     id: root
     objectName: "autosaveDialog"
     title: i18n.t("Open autosave file")
@@ -13,14 +13,9 @@ Dialog {
     padding: 16
     closePolicy: Popup.CloseOnEscape
 
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
-
     background: Rectangle {
         color: themeVM.surfaceContainer
-        radius: themeVM.radiusMedium
+        radius: themeVM.radiusDialog
         border.width: 1
         border.color: themeVM.outline
     }
@@ -89,7 +84,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themeVM.surfaceContainerLow
-            radius: themeVM.radiusSmall
+            radius: themeVM.radiusCard
             border.color: themeVM.outlineVariant
 
             ListView {

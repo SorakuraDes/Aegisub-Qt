@@ -12,7 +12,7 @@ Rectangle {
     objectName: "editBox"
     readonly property string hotkeyContext: "Subtitle Edit Box"
     color: themeVM.surfaceContainerLow
-    radius: themeVM.radiusMedium
+    radius: themeVM.radiusCard
 
     AssSyntaxHighlighter {
         objectName: "assSyntaxHighlighter"
@@ -952,7 +952,7 @@ Rectangle {
                         }
                     }
 
-                    Menu {
+                    ThemedMenu {
                         id: bodyMenu
                         objectName: "editBoxContextMenu"
                         property var hit: ({})
@@ -998,7 +998,7 @@ Rectangle {
                             text: bodyMenu.hit.correct ? i18n.t("No spell checker suggestions")
                                                        : i18n.t("No correction suggestions")
                         }
-                        Menu {
+                        ThemedMenu {
                             id: correctSuggestions
                             objectName: "editBoxCorrectSuggestions"
                             title: i18n.t("Spell checker suggestions for \"%s\"").replace("%s", bodyMenu.hit.word || "")
@@ -1020,7 +1020,7 @@ Rectangle {
                             enabled: !!bodyMenu.hit.canAdd
                             onTriggered: bodyMenu.changeDictionary(spellingVM.add(bodyMenu.hit.word))
                         }
-                        Menu {
+                        ThemedMenu {
                             id: dictionaryLanguages
                             objectName: "editBoxSpellLanguages"
                             title: i18n.t("Spell checker language")
@@ -1097,7 +1097,7 @@ Rectangle {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: fontDialog
         objectName: "editBoxFontDialog"
         parent: Overlay.overlay
@@ -1106,10 +1106,6 @@ Rectangle {
         width: Math.min(380, parent && parent.width > 0 ? parent.width - 16 : 380)
         title: i18n.t("Select Font")
         standardButtons: Dialog.Ok | Dialog.Cancel
-        Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-        Material.accent: themeVM.primary
-        Material.background: themeVM.surfaceContainer
-        Material.foreground: themeVM.onSurface
 
         contentItem: ColumnLayout {
             spacing: 8

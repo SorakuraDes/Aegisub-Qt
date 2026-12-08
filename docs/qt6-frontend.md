@@ -6,6 +6,26 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 40B：全应用圆角与按钮形状规范统一（4 档圆角 Token + 共享弹窗/菜单/分组基组件）
+
+基线：Stage 40 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `CON`。
+
+- **建立全局 4 档圆角 Token（`ThemeViewModel`）**：
+  - [theme_vm.h](../src/qt_ui/viewmodels/theme_vm.h)：新增只读常量属性 `radiusDialog: 12`（Modal 弹窗）、`radiusCard: 8`（分组卡片 / 列表容器 / 弹出菜单）、`radiusControl: 6`（全部常规按钮、输入框、下拉框、SpinBox、热键按钮），保留 `radiusSmall: 4`（工具栏小图标按钮悬浮底、微型标签/色块），并将旧 `radiusMedium` 别名收口返回 `radiusControl()`。
+- **收敛 Qt Material 3 默认造型、消除 28px 手机风大圆角与全胶囊按钮**：
+  - 新增并注册至 [resources.qrc](../src/qt_ui/resources.qrc) 的 4 个主题基础组件：
+    - [ThemedDialog.qml](../src/qt_ui/ThemedDialog.qml)：统一 Modal `Dialog` 圆角为 `themeVM.radiusDialog`（`12`），`Material.elevation: 0`、`1 px` `outlineVariant` 边框、无 `PaddedRectangle` 遮挡标题栏及 `ThemedDialogButtonBox` 页脚。
+    - [ThemedDialogButtonBox.qml](../src/qt_ui/ThemedDialogButtonBox.qml)：清除 Material `DialogButtonBox` 自带的 `28 px` `PaddedRectangle` 背景，以 [ToolDialogButton.qml](../src/qt_ui/ToolDialogButton.qml) 作为标准按钮委托，按 `AcceptRole`/`YesRole` 自动映射主按钮样式。
+    - [ThemedMenu.qml](../src/qt_ui/ThemedMenu.qml)：统一弹出菜单背景圆角为 `themeVM.radiusCard`（`8`）与 `1 px` `outlineVariant` 边框。
+    - [ThemedGroupBox.qml](../src/qt_ui/ThemedGroupBox.qml)：统一分组卡片圆角为 `themeVM.radiusCard`（`8`），使用 `surfaceContainerLow` 填充与 `1 px` 边框。
+  - [ToolDialogButton.qml](../src/qt_ui/ToolDialogButton.qml)：统一按钮圆角为 `themeVM.radiusControl`（`6`）、浅/深主题主/次按钮对比度与悬浮/禁用态边框，同时支持 `highlighted`（兼容 `LuaDialog` 主按钮标记）及 `icon` 图标渲染（以 `Item` + `Row` 暴露 `text`/`color` 别名并规避 `RowLayout` polish loop）。
+- **全量 QML 排查与收敛（36 处既有 QML 改动 + 4 个新建组件）**：
+  - 弹窗与对话框统一迁移至 `ThemedDialog` / `ThemedDialogButtonBox` / `ToolDialogButton` / `ThemedGroupBox` / `ThemedMenu`：`Main.qml`、`PasteOverDialog.qml`、`PreferencesWindow.qml`（含热键按钮、Scoped 标签与图标按钮悬浮底）、`StylesWindow.qml`、`SpellCheckerDialog.qml`、`TimingProcessorDialog.qml`、`StylingAssistantDialog.qml`、`AlignVideoDialog.qml`、`KanjiTimerDialog.qml`、`ResampleDialog.qml`、`ExportSubtitlesDialog.qml`、`ShiftTimesDialog.qml`、`SearchDialog.qml`、`SelectLinesDialog.qml`、`AttachmentsDialog.qml`、`FontsCollectorDialog.qml`、`DummyVideoDialog.qml`、`VideoDetailsDialog.qml`、`AutosaveDialog.qml`、`ColorPickerDialog.qml`、`AboutWindow.qml`、`LogWindow.qml`、`AutomationManagerDialog.qml`、`LuaDialog.qml`、`LuaForm.qml`、`LanguageDialog.qml`、`TrackPickerDialog.qml`、`AutomationProgressDialog.qml`、`BackgroundProgressDialog.qml`、`AutomationFileDialog.qml`。
+  - 控件与菜单细节统一：`EditBox.qml`、`SubtitleGrid.qml`、`FontFamilyComboBox.qml`、`ContentWidthMenu.qml`、`RecentMenu.qml`；全量排查确认无残留 `radius: height / 2` 全胶囊按钮与 `radiusMedium`。
+- **视觉复验、双轨构建、全量回归与零 wx 审计**：
+  - 已保存浅/深对比截图至 `.build-tools/stage40b/`（包含 `paste-over-{en,zh}-{light,dark}.png`、`select-lines-*`、`attachments-*`、`unsaved-{en_US,zh_CN}.png`、`hotkeys-{en_US,zh_CN}-{light,dark}.png`、`resample-{en_US,zh_CN}-{light,dark}.png`、`export-tf-*`、`styles-zh_CN-closed.png` 等），核验按钮 `6 px` 圆角矩形一致、弹窗 `12 px` / 卡片 `8 px` 圆角协调、无 28px 大圆角混用、无裁切且浅/深对比度清晰。
+  - 双轨构建（`aegisub.exe`、`aegisub-qt.exe` 及全部 Qt 测试可执行文件）EXIT 0；全量离屏 Qt 回归（`qt-*`）与零 wx 审计（`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入，`ZERO-WX AUDIT: PASS`）全部通过；全部改动文件保持 LF 换行。
+
 ## Stage 40：`zh_TW` / `zh_CN` 菜单与动态 Undo/Redo 完整补译 + 按 `G` 提交后视频窗口防回跳/正确跳转
 
 基线：Stage 39B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `CON`。

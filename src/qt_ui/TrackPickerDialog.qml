@@ -181,16 +181,16 @@ Window {
 
             Item { Layout.fillWidth: true }
 
-            Button {
+            ToolDialogButton {
                 objectName: "trackPickerCancelButton"
                 text: i18n.t("Cancel")
                 onClicked: root.cancel()
             }
 
-            Button {
+            ToolDialogButton {
                 objectName: "trackPickerOpenButton"
                 text: i18n.t("Open")
-                highlighted: true
+                primary: true
                 enabled: root.selectedTrackId >= 0
                 onClicked: root.confirm()
             }

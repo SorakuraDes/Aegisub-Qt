@@ -48,7 +48,7 @@ Window {
         rowSpacing: 12
         columnSpacing: 12
 
-        GroupBox {
+        ThemedGroupBox {
             title: i18n.t("Apply to styles")
             Layout.fillHeight: true
             Layout.preferredWidth: 194
@@ -80,7 +80,7 @@ Window {
             Layout.fillWidth: true
             Layout.fillHeight: true
             OptionCheck { text: i18n.t("Affect selection only"); optionKey: "Only Selection" }
-            GroupBox {
+            ThemedGroupBox {
                 title: i18n.t("Lead-in/Lead-out")
                 Layout.fillWidth: true
                 GridLayout {
@@ -92,7 +92,7 @@ Window {
                     Milliseconds { optionKey: "Lead/OUT"; enabled: leadOut.checked; Accessible.name: leadOut.text }
                 }
             }
-            GroupBox {
+            ThemedGroupBox {
                 title: i18n.t("Make adjacent subtitles continuous")
                 Layout.fillWidth: true
                 ColumnLayout {
@@ -121,7 +121,7 @@ Window {
                     }
                 }
             }
-            GroupBox {
+            ThemedGroupBox {
                 title: i18n.t("Keyframe snapping")
                 Layout.fillWidth: true
                 enabled: timingProcessorVM.keyframesAvailable

@@ -82,7 +82,7 @@ Window {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themeVM.surfaceContainer
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
 
             ScrollView {
                 id: translatorsScroll
@@ -106,7 +106,7 @@ Window {
             }
         }
 
-        Button {
+        ToolDialogButton {
             Layout.alignment: Qt.AlignHCenter
             text: i18n.t("Close")
             onClicked: aboutWindow.close()

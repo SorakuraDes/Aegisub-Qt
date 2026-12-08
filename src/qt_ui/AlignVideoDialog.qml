@@ -120,7 +120,7 @@ Window {
                         implicitHeight: 20
                         color: alignVideoVM.targetColor
                         border.color: themeVM.outline
-                        radius: 3
+                        radius: themeVM.radiusSmall
                     }
                 }
                 Label { text: i18n.t("Tolerance") }

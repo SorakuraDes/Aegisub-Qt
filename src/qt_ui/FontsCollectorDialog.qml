@@ -101,7 +101,7 @@ Window {
                 font.family: "Consolas"
                 color: themeVM.onSurface
                 text: fontsCollectorVM.logText
-                background: Rectangle { color: themeVM.surfaceContainerLow; border.color: themeVM.outlineVariant }
+                background: Rectangle { radius: themeVM.radiusCard; color: themeVM.surfaceContainerLow; border.color: themeVM.outlineVariant }
                 onTextChanged: Qt.callLater(function() {
                     const flick = logScroll.contentItem
                     flick.contentY = Math.max(0, flick.contentHeight - flick.height)

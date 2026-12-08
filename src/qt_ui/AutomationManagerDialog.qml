@@ -3,7 +3,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 
-Dialog {
+ThemedDialog {
     id: manager
     objectName: "automationManagerDialog"
     parent: Overlay.overlay
@@ -14,10 +14,6 @@ Dialog {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
 
     readonly property var scripts: automationVM.scripts
     readonly property var selectedScript: scriptList.currentIndex >= 0
@@ -129,11 +125,12 @@ Dialog {
     }
 
     footer: Flow {
-        leftPadding: 12
-        rightPadding: 12
-        bottomPadding: 8
+        leftPadding: 16
+        rightPadding: 16
+        topPadding: 4
+        bottomPadding: 14
         spacing: 6
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptAddButton"
             text: i18n.t("Add")
             onClicked: {
@@ -143,19 +140,19 @@ Dialog {
                 scriptPicker.open()
             }
         }
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptRemoveButton"
             text: i18n.t("Remove")
             enabled: manager.selectedScript !== null && !manager.selectedScript.autoload
             onClicked: automationVM.removeScript(scriptList.currentIndex)
         }
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptReloadButton"
             text: i18n.t("Reload")
             enabled: manager.selectedScript !== null
             onClicked: automationVM.reloadScript(scriptList.currentIndex)
         }
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptInfoButton"
             text: i18n.t("Show Info")
             onClicked: {
@@ -163,12 +160,12 @@ Dialog {
                 infoDialog.open()
             }
         }
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptRescanButton"
             text: i18n.t("Rescan Autoload Dir")
             onClicked: automationVM.reloadAutoload()
         }
-        Button {
+        ToolDialogButton {
             objectName: "automationScriptCloseButton"
             text: i18n.t("Close")
             onClicked: manager.close()
@@ -184,7 +181,7 @@ Dialog {
         onAccepted: automationVM.addScripts(selectedFiles)
     }
 
-    Dialog {
+    ThemedDialog {
         id: infoDialog
         objectName: "automationScriptInfoDialog"
         parent: Overlay.overlay

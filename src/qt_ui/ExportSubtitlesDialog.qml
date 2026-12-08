@@ -3,7 +3,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 
-Dialog {
+ThemedDialog {
     id: dialog
     objectName: "exportSubtitlesDialog"
     parent: Overlay.overlay
@@ -14,14 +14,9 @@ Dialog {
     title: i18n.t("Export")
     width: Math.max(0, Math.min(620, parent ? parent.width - 32 : 620))
     height: Math.max(0, Math.min(transformFramerateChecked ? 630 : 480, parent ? parent.height - 32 : 480))
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
-    Material.elevation: 0
 
     background: Rectangle {
-        radius: themeVM.radiusMedium
+        radius: themeVM.radiusDialog
         color: themeVM.surfaceContainer
         border.color: themeVM.outlineVariant
         border.width: 1
@@ -221,31 +216,31 @@ Dialog {
         Flow {
             Layout.fillWidth: true
             spacing: 4
-            Button {
+            ToolDialogButton {
                 objectName: "exportMoveUpButton"
                 text: i18n.t("Move Up")
                 enabled: filterList.currentIndex > 0
                 onClicked: dialog.moveFilter(-1)
             }
-            Button {
+            ToolDialogButton {
                 objectName: "exportMoveDownButton"
                 text: i18n.t("Move Down")
                 enabled: filterList.currentIndex >= 0 && filterList.currentIndex + 1 < filterModel.count
                 onClicked: dialog.moveFilter(1)
             }
-            Button {
+            ToolDialogButton {
                 objectName: "exportSelectAllButton"
                 text: i18n.t("Select All")
                 enabled: filterModel.count > 0
                 onClicked: dialog.setAll(true)
             }
-            Button {
+            ToolDialogButton {
                 objectName: "exportSelectNoneButton"
                 text: i18n.t("Select None")
                 enabled: filterModel.count > 0
                 onClicked: dialog.setAll(false)
             }
-            Button {
+            ToolDialogButton {
                 objectName: "exportConfigureButton"
                 text: i18n.t("Configure...")
                 enabled: !automationVM.busy && !!dialog.selectedFilter && dialog.selectedFilter.hasConfig
@@ -277,7 +272,7 @@ Dialog {
             color: themeVM.surfaceContainerLow
             border.color: themeVM.outlineVariant
             border.width: 1
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
 
             ColumnLayout {
                 id: tfInner
@@ -319,7 +314,7 @@ Dialog {
                             validator: DoubleValidator { bottom: 0.0001; top: 1000.0; decimals: 6; locale: "C" }
                         }
 
-                        Button {
+                        ToolDialogButton {
                             id: tfFromVideo
                             objectName: "tfFromVideoButton"
                             text: i18n.t("From video")
@@ -401,10 +396,11 @@ Dialog {
         }
     }
 
-    footer: DialogButtonBox {
-        Button {
+    footer: ThemedDialogButtonBox {
+        ToolDialogButton {
             objectName: "exportSaveButton"
             text: i18n.t("Export...")
+            primary: true
             enabled: !automationVM.busy && encoding.currentIndex >= 0
                 && (!dialog.transformFramerateChecked
                     || (dialog.validFpsText(tfInputFps.text)
@@ -412,7 +408,7 @@ Dialog {
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: target.open()
         }
-        Button {
+        ToolDialogButton {
             objectName: "exportCancelButton"
             text: i18n.t("Cancel")
             DialogButtonBox.buttonRole: DialogButtonBox.RejectRole

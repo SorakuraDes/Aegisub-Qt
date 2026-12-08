@@ -194,17 +194,31 @@ GridLayout {
                         }
                     }
                     ToolButton {
+                        id: stepDownButton
                         visible: floatEditor.increment > 0
                         text: "-"
                         Accessible.name: qsTr("Decrease")
                         autoRepeat: true
+                        background: Rectangle {
+                            radius: themeVM.radiusSmall
+                            color: stepDownButton.down ? themeVM.surfaceContainerHighest
+                                 : stepDownButton.hovered && stepDownButton.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                            border.color: stepDownButton.visualFocus ? themeVM.primary : "transparent"
+                        }
                         onClicked: floatEditor.stepBy(-1)
                     }
                     ToolButton {
+                        id: stepUpButton
                         visible: floatEditor.increment > 0
                         text: "+"
                         Accessible.name: qsTr("Increase")
                         autoRepeat: true
+                        background: Rectangle {
+                            radius: themeVM.radiusSmall
+                            color: stepUpButton.down ? themeVM.surfaceContainerHighest
+                                 : stepUpButton.hovered && stepUpButton.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                            border.color: stepUpButton.visualFocus ? themeVM.primary : "transparent"
+                        }
                         onClicked: floatEditor.stepBy(1)
                     }
                 }
@@ -245,7 +259,7 @@ GridLayout {
 
             Component {
                 id: colorField
-                Button {
+                ToolDialogButton {
                     id: colorButton
                     objectName: field.hook
                     readonly property bool showAlpha: field.kind === "coloralpha"
@@ -258,7 +272,7 @@ GridLayout {
                     contentItem: Rectangle {
                         implicitWidth: 54
                         implicitHeight: 18
-                        radius: 3
+                        radius: themeVM.radiusSmall
                         color: Qt.rgba(colorButton.selectedColor.r, colorButton.selectedColor.g,
                                        colorButton.selectedColor.b, 1)
                         border.color: Material.foreground

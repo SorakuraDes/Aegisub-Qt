@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Dialog {
+ThemedDialog {
     id: progress
     objectName: "backgroundProgressDialog"
     parent: Overlay.overlay
@@ -16,10 +16,6 @@ Dialog {
     width: Math.max(0, Math.min(parent ? parent.width - 32 : 640, logView.visible ? 640 : 460))
     height: Math.max(0, Math.min(parent ? parent.height - 32 : 425, 160 + (logView.visible ? 225 : 0)))
     title: backgroundProgressVM.title.length > 0 ? i18n.t(backgroundProgressVM.title) : i18n.t("Working...")
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
 
     contentItem: ColumnLayout {
         spacing: 8
@@ -66,8 +62,8 @@ Dialog {
         }
     }
 
-    footer: DialogButtonBox {
-        Button {
+    footer: ThemedDialogButtonBox {
+        ToolDialogButton {
             objectName: "backgroundProgressCancelButton"
             text: backgroundProgressVM.cancelling ? i18n.t("Cancelling...") : i18n.t("Cancel")
             enabled: !backgroundProgressVM.cancelling

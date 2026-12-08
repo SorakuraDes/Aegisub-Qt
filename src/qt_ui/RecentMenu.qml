@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Material
 
-Menu {
+ThemedMenu {
     id: root
     required property var paths
     signal openPath(string path)
