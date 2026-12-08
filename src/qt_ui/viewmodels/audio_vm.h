@@ -227,6 +227,9 @@ public:
     int64_t msToSample(int ms) const;
     int sampleToMs(int64_t sample) const;
 
+    /// True when `line` is the untimed line just primed by advanceToNextLine().
+    bool hasPendingTimingFor(const AssDialogue *line) const;
+
     /// New/Open replaced the document: refresh the active line.
     Q_INVOKABLE void handleDocumentReload();
 
@@ -245,6 +248,9 @@ signals:
     void nextLineOnCommitChanged();
     void viewChanged();
     void activeTimesChanged();
+    /// advanceToNextLine() primed or reset the active line's timing after the
+    /// grid's activeRowChanged fired while the line was still untimed (0 -> 0).
+    void activeLineTimingPrimed();
     void volumeChanged();
     void lastErrorChanged();
     void playerStatusChanged();

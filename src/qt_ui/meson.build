@@ -334,6 +334,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage36a_integration_test.cpp',
         'stage36b_integration_test.cpp',
         'stage37_integration_test.cpp',
+        'stage40_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -534,6 +535,12 @@ test('qt-stage36b-automation-api', stage15_integration_test,
 
 test('qt-stage37-kanji-karaoke', stage15_integration_test,
     args: ['--stage37'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage40-sync-and-zh-tw', stage15_integration_test,
+    args: ['--stage40'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

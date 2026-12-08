@@ -367,6 +367,8 @@ private:
     void onAudioAvailabilityChanged();
     /// "Play Line" started: pause the video instead of fighting for the device.
     void onAudioLinePlaybackStarted();
+    /// AudioViewModel primed/reset timing on an untimed line after advancing.
+    void onAudioActiveLinePrimed();
     void scheduleSubtitleReload();
     void reloadSubtitlesAndRedraw();
     void loadSubtitleTrack();

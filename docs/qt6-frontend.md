@@ -6,6 +6,21 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 40：`zh_TW` / `zh_CN` 菜单与动态 Undo/Redo 完整补译 + 按 `G` 提交后视频窗口防回跳/正确跳转
+
+基线：Stage 39B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `CON`。
+
+- **修复按 `G`（`audio/commit`）提交后及点选 `0 -> 0` 未打轴行时视频窗口回跳第 0 帧**：
+  - 根因定位：原版 [video_controller.cpp](../src/video_controller.cpp) 的 `OnActiveLineChanged` 在切换活动行时调用 `JumpToTime(line->Start)`。Qt 侧 `AudioViewModel::advanceToNextLine()` 在推进到 `0 -> 0` 未打轴下一行时，先调用 `grid_model_->selectSingle(row + 1)` 同步触发 `SubtitleGridModel::activeRowChanged`，此时 `next->Start == 0`，`VideoViewModel::onActiveRowChanged()` 直接读取 `line->Start = 0` 将视频拉回 Frame 0；随后 `advanceToNextLine()` 才把音频选区预填为 `[prev.End, prev.End + Default Duration]`，但未通知 `VideoViewModel`。手动点选其他 `0 -> 0` 未打轴行时，`VideoViewModel::activeLineStartMs()` 同样无条件返回 `0` 导致回跳。
+  - [audio_vm.h](../src/qt_ui/viewmodels/audio_vm.h) / [audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp)：新增 `hasPendingTimingFor(const AssDialogue *line)` 与 `activeLineTimingPrimed()` 信号，在 `advanceToNextLine()` 预填未打轴行（`End == 0`）或按默认时长重置下一行时间后触发该信号。
+  - [video_vm.h](../src/qt_ui/viewmodels/video_vm.h) / [video_vm.cpp](../src/qt_ui/viewmodels/video_vm.cpp)：连接 `activeLineTimingPrimed()` 至 `onAudioActiveLinePrimed()`；`activeLineStartMs()` 仅在当前行存在有效时间（`Start > 0 || End > 0`）时直接返回 `Start`，当行处于 `0 -> 0` 未打轴状态且 `audio_vm_->hasPendingTimingFor(line)` 为真时返回预填起始时间 `audio_vm_->activeStartMs()`，否则返回 `-1`（不拉回 Frame 0）。由此实现：推进到已有时间行时精准跳转至其 `Start`；推进到未打轴行时视频停在/跳至 `prev.End`；手动点选 `0 -> 0` 未打轴行时不回跳 Frame 0；原生 `0:00:00.00 -> 0:00:03.00` 有效行仍正常跳转 Frame 0。
+- **系统补齐 `zh_TW`（及 `zh_CN`）顶层菜单与动态 Undo/Redo 本地化**：
+  - [Main.qml](../src/qt_ui/Main.qml)：为 `undoMenuItem` / `redoMenuItem` 动态拼接补上 `i18n.t(undoVM.undoDescription)` / `i18n.t(undoVM.redoDescription)`，使繁/简中 `Undo Set line timing` / `Redo ...` 均显示本地化前缀与动作描述（如 `復原 設定行時間`、`重做 設定行時間`）。
+  - [translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp)：将原仅覆盖 `zh_CN` 的内置 Qt 词条统一并入 `zh_CN || zh_TW` 分支，补齐用户反馈的全部 12 处 `zh_TW` 漏译（`Save Subtitles with Charset...`、`Undo`/`Redo`、`Open/Close/Clear all Folds`、`Reset Video Pan`、`Select Audio Track...`、`Use Dummy Audio`、`Play Line`、`Follow Playhead`、`Dark Mode`）、扫描 `Main.qml` 发现的其余菜单/弹窗缺漏（`Stripped Text`、`Fit`、`Log Window`、字符集与分辨率失配弹窗等），以及全部常见 `AssFile::Commit` 撤销描述的繁/简中译文。
+- **回归测试、双轨构建、零 wx 审计与便携包**：
+  - 新增 [stage40_integration_test.cpp](../src/qt_ui/stage40_integration_test.cpp) 并接入 [main.cpp](../src/qt_ui/main.cpp) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage40-sync-and-zh-tw`，`--stage40`），验证 `G` 推进至已打轴行、推进至 `0 -> 0` 未打轴行（停在 `13.00s`、不回跳 Frame 0）、手动点选 `0 -> 0` 行不回跳、原生 `0:00:00.00 -> 0:00:03.00` 行正常跳转 Frame 0、`audio/commit/default`，以及 `zh_TW` / `zh_CN` 全部顶层菜单及动态 Undo/Redo 零英文回退。
+  - 双轨构建 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **37/37 PASS**；零 wx 审计 **166/166** Qt TU、0 wx 头/宏/PCH、`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入（`ZERO-WX AUDIT: PASS`）；已刷新 Windows 便携包 `.build-tools/dist/aegisub-qt-portable/` 与 `aegisub-qt-portable.zip`。
+
 ## Stage 39B：修复点选无时间信息行时音频时间轴回跳 & 便携打包防低完整性标签回归
 
 基线：Stage 39 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 或根 `meson.build`。

@@ -773,17 +773,19 @@ ApplicationWindow {
             title: i18n.t("Edit")
             width: 295
             CommandMenuItem {
+                objectName: "undoMenuItem"
                 // Dynamic label in the style of the wxWidgets frontend:
                 // "Undo <what will be undone>".
                 text: undoVM.canUndo && undoVM.undoDescription.length > 0
-                      ? i18n.t("Undo") + " " + undoVM.undoDescription
+                      ? i18n.t("Undo") + " " + i18n.t(undoVM.undoDescription)
                       : i18n.t("Undo")
                 enabled: undoVM.canUndo
                 commandId: "edit/undo"
             }
             CommandMenuItem {
+                objectName: "redoMenuItem"
                 text: undoVM.canRedo && undoVM.redoDescription.length > 0
-                      ? i18n.t("Redo") + " " + undoVM.redoDescription
+                      ? i18n.t("Redo") + " " + i18n.t(undoVM.redoDescription)
                       : i18n.t("Redo")
                 enabled: undoVM.canRedo
                 commandId: "edit/redo"

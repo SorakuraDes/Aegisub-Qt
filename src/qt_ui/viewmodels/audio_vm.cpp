@@ -636,6 +636,10 @@ void AudioViewModel::playToEndOfSelection() {
     playFrom(active_start_ms_);
 }
 
+bool AudioViewModel::hasPendingTimingFor(const AssDialogue *line) const {
+    return line && line == pending_line_ && int(line->End) == 0;
+}
+
 void AudioViewModel::commitPendingTiming() {
     if (!file_ || !grid_model_ || !pending_line_)
         return;
@@ -682,7 +686,8 @@ void AudioViewModel::advanceToNextLine(bool resetDefault) {
     const int new_end = previous_end + duration;
 
     if (resetDefault) {
-        if (int(next->Start) != new_start || int(next->End) != new_end) {
+        const bool updated = int(next->Start) != new_start || int(next->End) != new_end;
+        if (updated) {
             next->Start = new_start;
             next->End = new_end;
             aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME, -1, next);
@@ -690,6 +695,8 @@ void AudioViewModel::advanceToNextLine(bool resetDefault) {
             emit activeTimesChanged();
         }
         syncViewportAndPlayheadToActiveLine();
+        if (updated)
+            emit activeLineTimingPrimed();
         return;
     }
 
@@ -701,6 +708,7 @@ void AudioViewModel::advanceToNextLine(bool resetDefault) {
         active_end_ms_ = std::max(active_start_ms_, new_end);
         emit activeTimesChanged();
         syncViewportAndPlayheadToActiveLine();
+        emit activeLineTimingPrimed();
     }
 }
 

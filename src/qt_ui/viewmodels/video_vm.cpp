@@ -1648,6 +1648,8 @@ void VideoViewModel::setAudioViewModel(AudioViewModel *audio) {
             this, &VideoViewModel::onAudioAvailabilityChanged);
     connect(audio_vm_, &AudioViewModel::linePlaybackStarted,
             this, &VideoViewModel::onAudioLinePlaybackStarted);
+    connect(audio_vm_, &AudioViewModel::activeLineTimingPrimed,
+            this, &VideoViewModel::onAudioActiveLinePrimed);
 }
 
 void VideoViewModel::setResampleViewModel(ResampleViewModel *resample) {
@@ -1992,6 +1994,12 @@ void VideoViewModel::onAudioLinePlaybackStarted() {
         stopPlayback();
 }
 
+void VideoViewModel::onAudioActiveLinePrimed() {
+    if (!hasVideo() || !auto_seek_ || playing_)
+        return;
+    seekToActiveLine();
+}
+
 int VideoViewModel::activeLineStartMs() const {
     if (!grid_model_)
         return -1;
@@ -2000,7 +2008,15 @@ int VideoViewModel::activeLineStartMs() const {
     if (!line)
         return -1;
 
-    return static_cast<int>(line->Start);
+    const int start = static_cast<int>(line->Start);
+    const int end = static_cast<int>(line->End);
+    if (start > 0 || end > 0)
+        return start;
+
+    if (audio_vm_ && audio_vm_->hasPendingTimingFor(line))
+        return audio_vm_->activeStartMs();
+
+    return -1;
 }
 
 void VideoViewModel::onFileCommitted(int, const AssDialogue *) {

@@ -171,6 +171,7 @@ int runStage35BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage36AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage36BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage37IntegrationTest(QQmlApplicationEngine &engine);
+int runStage40IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -225,6 +226,7 @@ int main(int argc, char *argv[]) {
     bool stage36ATest = false;
     bool stage36BTest = false;
     bool stage37Test = false;
+    bool stage40Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -273,6 +275,7 @@ int main(int argc, char *argv[]) {
         stage36ATest |= QByteArray(argv[i]) == "--stage36a";
         stage36BTest |= QByteArray(argv[i]) == "--stage36b";
         stage37Test |= QByteArray(argv[i]) == "--stage37";
+        stage40Test |= QByteArray(argv[i]) == "--stage40";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -638,6 +641,7 @@ int main(int argc, char *argv[]) {
     if (stage36ATest) return runStage36AIntegrationTest(engine);
     if (stage36BTest) return runStage36BIntegrationTest(engine);
     if (stage37Test) return runStage37IntegrationTest(engine);
+    if (stage40Test) return runStage40IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);
