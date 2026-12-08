@@ -1,195 +1,207 @@
-> [!CAUTION]
-> The `feature` branch of this repository is discontinued.
-> Aegisub development has resumed upstream at https://github.com/TypesettingTools/Aegisub .
-> This repository remains here as an archive of the old Feature Release series and to host
-> the [migration builds](https://github.com/arch1t3cht/Aegisub/releases),
-> but it is no longer actively maintained.
->
-> If you are looking for the correct Aegisub version to install, refer to the following instructions:
-> - If you simply want to install Aegisub, install the latest version from its [official website](https://aegisub.org) (or from your Linux distribution, if you use Linux).
-> - If you want the latest fixes and features, install the [latest upstream master build](https://nightly.link/TypesettingTools/Aegisub/workflows/ci/master).
-> - If you absolutely need some of the experimental features in the old Feature Releases (i.e. folding, the perspective tool, dark mode, or the Lua API additions), install the latest [migration build](https://github.com/arch1t3cht/Aegisub/releases)
->
-> If you plan to open an issue or a pull request, submit it [upstream](https://github.com/TypesettingTools/Aegisub)
-> unless it is an issue that *only* occurs on the migration releases and not on the latest upstream release.
-> All other issues and pull requests on this repository may be ignored.
->
-> Below is the original readme of this fork's `feature` branch.
+# Aegisub-Qt
 
-## arch1t3cht's Aegisub "fork"
-Download release builds [here](https://github.com/arch1t3cht/Aegisub/releases), or the latest CI builds [here](https://github.com/arch1t3cht/Aegisub/actions?query=branch%3Afeature+event%3Apush).
+[English](#english) | [中文](#中文)
 
-The release page also has detailed list of all changes and new features. If you're interested in the technical details or want to compile yourself, read on.
+---
 
-### Don't we have enough Aegisub forks already??
-We absolutely do, and I'm aware that adding another one [doesn't sound like](https://xkcd.com/927/) a [good idea on paper](https://cdn.discordapp.com/attachments/425357202963038208/1007103606421459004/unknown.png). However,
+## English
 
-- None of the existing forks are completely satisfying at the moment:
-  - [wangqr's fork](https://github.com/wangqr/Aegisub) is actively maintained, but focussing more on stability. It's missing most of the modern features.
-  - [AegisubDC](https://github.com/Ristellise/AegisubDC) has the most modern features (in particular video-panning), but is Windows-only and not actively maintained anymore.
-  - [The TypesettingTools fork](https://github.com/TypesettingTools/Aegisub) is the one that will one day become the upstream version and builds relatively effortlessly on all operating systems, but at the moment it's not moving much. It's the base for this fork, and I hope to one day merge most of these additions into it.
-- Only PR'ing the changes in here to various forks would cause even more chaos
-- ~~I try to convince myself that this isn't really a "fork" in the traditional sense - one which aims to provide extended support and stability fixes. It's a collection of new feature additions which I built myself, together with some of the most important new features floating around other forks.~~ At this point it's probably too late to still be saying this. Still, the general mission hasn't changed. This fork collects new features and critical bugfixes, but won't be putting extra time into maintenance aspects like cleanup and refactors. Partly, this is also because any big refactors would make it harder to pull these changes into upstream repositories or future forks.
+### Overview
 
-    While this is usually also the version of Aegisub I'm currently using, I make no promises on stability. **Don't** use this version if you're just looking for any version of Aegisub - this is mostly intended for typesetting and other advanced usage.
+**Aegisub-Qt** (`SorakuraDes/Aegisub-Qt`) is a Windows desktop subtitle editor frontend built with **Qt 6 (QML / Qt Quick Controls Material 3)**, refactored on top of [`arch1t3cht/Aegisub`](https://github.com/arch1t3cht/Aegisub).
 
-### Issues and Pull Requests
-Please be aware that, even if this fork is currently effectively the "active Aegisub fork", I cannot promise full maintainership.
-The main purpose of this fork is collecting fixes and additions that I am sure are correct (with the goal of complicating the eventual merging of changes and additions upstream as little as possible).
-In particular, unsolicited pull requests with large additions are unlikely to get merged here. If you plan to send a large PR, feel free to contact me first to see if I'd be willing to merge it and/or have suggestions on how to implement it.
-Similarly, I cannot currently accept PRs that update or add translations to languages that I do not speak myself.
-I'm very sorry to have to limit contributions in this way, but I simply do not have the time and resources right now to act as a full maintainer.
+- **Zero wxWidgets Qt Frontend**: The Qt executable (`aegisub-qt.exe`) and its supporting Qt targets have no wxWidgets dependency at compile, link, or runtime (166/166 Qt translation units with 0 wx headers/macros/PCH, 0/8 `libwx*.a` static libraries linked, and 0 wx DLL imports across all Qt PE binaries).
+- **Dual-Track Build Architecture**: The original wxWidgets frontend (`aegisub.exe`) and `libaegisub/` core remain untouched and buildable alongside `aegisub-qt.exe`. All new Qt C++ ViewModels, bridges, and QML views live under `src/qt_ui/`.
 
-As for issues and feature requests, I'll gladly take any bug reports, but if you encounter an issue, please check first if it occurs only on my fork, or also on official Aegisub or [earlier TSTools builds](https://github.com/TypesettingTools/Aegisub/actions).
-If it wasn't introduced by my fork, I can still take a look, but I can't promise anything.
-Also, in that case, please open the issues at the relevant upstream repositories rather than here. This makes it easier to find issues with *my* additions (which have much higher priority), and keeps the issues around when my fork eventually becomes less relevant.
+### Download & Quick Start
 
-### Organization
-Being a collection of different feature additions, this repository consists of a set of branches for different features, so that they can easily be merged into other repositories. The [`feature`](https://github.com/arch1t3cht/Aegisub/tree/feature) branch merges together all the features I deem as currently usable. Due to the structure of the repository, I will be force-pushing to this branch and some of the individual branches very frequently, so they're not ideal for basing further branches on.
+1. Go to [GitHub Releases](https://github.com/SorakuraDes/Aegisub-Qt/releases) and download `aegisub-qt-portable.zip` (Windows x64). Optionally verify the archive against `aegisub-qt-portable.zip.sha256`.
+2. Extract the archive to any writable directory and launch `aegisub-qt.exe`.
+3. **Portable Data Directories**: The archive ships with an `aegisub-qt.portable` marker file. On launch, user settings (`config.json`, `mru.json`, `hotkey.json`, style catalogs, autosaves, and backups) are stored in `.qt_user/` next to the executable, and local media caches (such as `ffms2cache/`) are stored in `.qt_local/` next to the executable, without modifying `%APPDATA%\Aegisub` or `%LOCALAPPDATA%\Aegisub`.
+4. **Windows SmartScreen Notice**: Because this open-source release binary is not code-signed, Windows SmartScreen may display a prompt on first launch. After confirming the file came from the official `SorakuraDes/Aegisub-Qt` Releases page and matches its SHA-256 checksum, click **More info** -> **Run anyway**.
 
-The `cibuilds` branch makes some CI builds of snapshots of `feature` at relevant points in time.
+### Implemented Scope & Status
 
-### Branch/Feature list
-This list is for navigating the repository. Go to the [release page](https://github.com/arch1t3cht/Aegisub/releases) for a more structured changelog.
-- [`folding`](https://github.com/arch1t3cht/Aegisub/tree/folding): Add the ability to visually group and collapse lines in the subtitle grid
-- [`lua_api`](https://github.com/arch1t3cht/Aegisub/tree/lua_api): Add new functions to the Lua automation API, like controlling the selection or cursor in the text edit box
-- [`vector_clip_actions`](https://github.com/arch1t3cht/Aegisub/tree/vector_clip_actions): Make the different modes of the vector clip tool (lines, bezier curves, adding points, etc) bindable to hotkeys
-- [`color_picker_fix2`](https://github.com/arch1t3cht/Aegisub/tree/color_picker_fix2): Add an option (under "Interface") to restrict the color picker to the window, which fixes the color picker on Linux in a lot of cases.
-- [`avisynth`](https://github.com/arch1t3cht/Aegisub/tree/avisynth): Reenable Avisynth support on Windows and enable Avisynth on Linux
-- [`bestsource`](https://github.com/arch1t3cht/Aegisub/tree/bestsource): Add BestSource audio and video source. This source is slower than others by multiple orders of magnitude, but in exchange it can guarantee exact seeking.
-- [`vapoursynth`](https://github.com/arch1t3cht/Aegisub/tree/vapoursynth): Add Vapoursynth audio and video source
-- [`bugfixes`](https://github.com/arch1t3cht/Aegisub/tree/bugfixes): Various fixes necessary for compilation. Most branches are based on this.
-- [`workarounds`](https://github.com/arch1t3cht/Aegisub/tree/workarounds): Same as `bugfixes`, but these are hacky fixes that probably shouldn't be pulled without more work.
-- [`fixes`](https://github.com/arch1t3cht/Aegisub/tree/fixes): Miscellaneous bugfixes
-- [`misc`](https://github.com/arch1t3cht/Aegisub/tree/misc): Other miscellaneous additions
-- [`wangqr_gui`](https://github.com/arch1t3cht/Aegisub/tree/wangqr_gui): Merge wangqr's changes regarding the GUI. In particular, add high-DPI compatibility.
-- [`misc_dc`](https://github.com/arch1t3cht/Aegisub/tree/misc_dc): Miscellaneous changes taken from AegisubDC
-- [`xa2-ds`](https://github.com/arch1t3cht/Aegisub/tree/xa2-ds): Add XAudio2 backend and allow stereo playback for some other backends, by wangqr and Shinon.
-- [`stereo`](https://github.com/arch1t3cht/Aegisub/tree/stereo): Add multi-channel support for the other audio backends where possible.
-- [`video_panning_option`](https://github.com/arch1t3cht/Aegisub/tree/video_panning_option): Merge [moex3's video zoom and panning](https://github.com/TypesettingTools/Aegisub/pull/150), with several bugfixes and more options to control zoom behavior
-- [`spectrum-frequency-mapping`](https://github.com/arch1t3cht/Aegisub/tree/spectrum-frequency-mapping): Merge EleonoreMizo's [spectrum display improvements](https://github.com/TypesettingTools/Aegisub/pull/94), and also make Shift+Scroll vertically zoom the audio display
-- [`wangqr_time_video`](https://github.com/arch1t3cht/Aegisub/tree/wangqr_time_video): Merge wangqr's feature adding a tool for timing subtitles to changes in the video
+The current codebase reflects the **Stage 40** baseline:
 
-### Compilation
-If you're just looking to install Aegisub, you might want to check out the [releases page](https://github.com/arch1t3cht/Aegisub/releases) or the [CI builds](https://github.com/arch1t3cht/Aegisub/actions) first.
+- **Command & UI Parity**:
+  - Main toolbar: **28/28** commands (`default_toolbar.json`).
+  - Default hotkeys: **91/91** commands covered (including `Always`/Medusa precedence and the Hotkeys preferences page).
+  - Context menus: **23/23** subtitle grid context menu items and **8/8** video context menu items.
+  - Preferences parity: **123/123** applicable items (`HAVE 123 / NA 34` out of 157 original keys; see [docs/preferences-parity.md](docs/preferences-parity.md)).
+- **Audio, Video & Timing**:
+  - Video decoding and multi-track probing/selection via **FFMS2**, real-time subtitle compositing via **libass**, and Dummy video/audio generators.
+  - Audio playback via **XAudio2** (with automatic wall-clock silent fallback on systems without an audio output device), waveform and FFT spectrum display, `Audio/Auto/Commit`, and `Audio/Next Line on Commit`.
+  - External VFR timecodes and keyframes I/O, timeline keyframe markers and snapping, `Snap to Scene`, AR override, BBC overscan mask, and a **Detached Video** window.
+  - Karaoke mode with UTF-8/grapheme-safe syllable splitting, `\k` / `\kf` / `\ko` boundary timing, and `Split Lines (by karaoke)`.
+- **Visual Typesetting & Editing Tools**:
+  - **8 visual typesetting tools** supporting multi-line selection and single-step coalesced undo: `Drag/Pos`, `Move`, `Rotate Z`, `Scale`, `Rect Clip`, `Rotate XY`, `Vector Clip`, and `Perspective`.
+  - ASS/SSA/SRT file I/O (including explicit charset selection and Matroska/MKV subtitle track extraction), drag-and-drop and multi-file CLI loading, ASS line folding, incremental grid updates with drag-selection and header sorting, EditBox formatting bar with ASS syntax highlighting and call tips.
+  - Find/Replace (with regex), Styles Manager with `.sty` Style Storage catalogs, Shift Times, Select Lines, Paste Over, Attachments Manager, Fonts Collector (folder and ZIP export), Styling Assistant, Translation Assistant, Align to Video by Key Point, Timing Post-Processor, **Hunspell** Spell Checker (dialog and live EditBox underlining), **Kanji Timer**, **Resample Resolution** (plus `Transform Framerate` export filter and resolution mismatch handling), and Autosave/Backup recovery.
+- **Automation 4**:
+  - Full **LuaJIT + MoonScript** Automation 4 runtime supporting autoload/include directories, script-local scripts (`Path/Automation/Base` with `$`/`~`/`/` resolution), `dialog.display`, progress and status bar feedback, file dialogs, export filters (including `Fix Styles` and `Transform Framerate`), `aegisub.clipboard`, `aegisub.get_frame`, `aegisub.get_audio_selection`, and `aegisub.gui.*`.
+- **Desktop Integration & Localization**:
+  - Custom integrated frameless title bar (`DWMWA_USE_IMMERSIVE_DARK_MODE`), Material 3 / Monet dynamic Light & Dark themes with accent color palettes and per-group color overrides.
+  - Live UI language switching across **Simplified Chinese (`zh_CN`)**, **Traditional Chinese (`zh_TW`)**, **English (`en_US`)**, and bundled `.mo` catalogs.
 
-For compilation on Windows, see the TSTools documentation below. Also check the [GitHub workflow](https://github.com/arch1t3cht/Aegisub/blob/cibuilds/.github/workflows/ci.yml) for the project arguments.
+For architecture details, implementation notes, and stage-by-stage verification records, see [docs/qt6-frontend.md](docs/qt6-frontend.md) and [docs/preferences-parity.md](docs/preferences-parity.md).
 
-On Arch Linux, there is an AUR package called [aegisub-arch1t3cht-git](https://aur.archlinux.org/packages/aegisub-arch1t3cht-git). It's not maintained by me but seems to work.
+### Known Limitations
 
-On other Linux distributions or for manual compilation you can use this package or the [TSTools PKGBUILD](https://aur.archlinux.org/packages/aegisub-ttools-meson-git) as a reference, in particular for installing the necessary dependencies if you don't want to compile them yourself.
-If all dependencies are installed:
-- Install Meson
-- Clone the repository
-- In the repository, run `meson setup build --buildtype=release` for the default configuration. See below for further options.
-- `cd` to the `build` directory and run `ninja`
-- You'll get an `aegisub` binary in the `build` folder. To install it to a system-wide location, run `ninja install`. To install to `/usr` instead of `/usr/local`, pass `--prefix=/usr` when configuring or reconfiguring meson.
-- When recompiling after pulling new commits, skip the `meson setup` setup and just immediately run `ninja` from the build directory - even when the build configuration changed.
+- **Platform**: Windows x64 only (`src/qt_ui/meson.build` skips non-Windows hosts).
+- **Subtitle Formats**: Low-frequency legacy formats (`EBU STL`, `MicroDVD`, `Encore`, `TranStation`, `TTXT`, and plain text import) are not included in the Qt frontend. Supported formats are `.ass`, `.ssa`, `.srt`, and subtitle extraction from `.mkv`/`.mka`/`.mks`.
+- **Media & Audio Backends**: `AviSynth`, `VapourSynth`, and `BestSource` (as well as PortAudio/OSS/DirectSound audio players) are not linked in `aegisub-qt`; media handling uses FFMS2, `libass`, and `XAudio2`.
+- **Hunspell Dictionaries**: No `.dic`/`.aff` dictionary files are bundled in the repository or portable archive. To use spell checking, place matching `.dic` and `.aff` files into `dictionaries/` next to `aegisub-qt.exe` or configure `Path/Dictionary` in Preferences.
 
-#### Compilation flags
-Some features are not enabled by default. To enable them, pass `-D<feature>=enabled` with the `meson setup` command:
+### Building & Packaging
 
-- `-Davisynth=enabled`: Avisynth support
-- `-Dbestsource=enabled`: BestSource
-- `-Dvapoursynth=enabled`: Vapoursynth support
+Prerequisites on Windows x64: Visual Studio (MSVC x64 Native Tools environment), **Qt 6.6.3** (`win64_msvc2019_64` with `Core`, `Gui`, `Qml`, `Quick`, `Svg`, and `Test` for regression tests), Python 3.12+, Meson, Ninja, CMake, and `gettext` (`msgfmt`).
 
-You can also disable options that are active by default in the same way. Check the file `meson_options.txt` for all options.
+1. **Configure dual-track build** (from an x64 MSVC developer prompt):
 
-To change the options of an existing build directory, run `meson setup --reconfigure <new arguments>` from inside the `build` directory.
+   ```powershell
+   meson setup build -Dbuildtype=release -Ddefault_library=static `
+     -Davisynth=disabled -Dbestsource=disabled -Dvapoursynth=disabled
+   ```
 
-### Dependencies
-Apart from the dependencies for the TSTools version, there are some additional dependencies. These are cloned and compiled from scratch if not found, but you might want to install binaries instead:
-- `xxhash`: For BestSource
-- `ffmpeg`: Becomes a direct dependency when compiling with BestSource
-- `avisynth` (or `avisynthplus`): Optional run-time dependency for the Avisynth audio/video provider
-- `vapoursynth`: Optional run-time dependency for the VapourSynth audio/video provider
+2. **Build**:
 
-   The following VapourSynth plugins are used by the default scripts set in the default configuration:
-   - [`lsmas`](https://github.com/HomeOfAviSynthPlusEvolution/L-SMASH-Works): For LWLibavSource
-   - [`bs`](https://github.com/vapoursynth/bestsource): For BestSource, used for audio
-   - [`wwxd`](https://github.com/dubhater/vapoursynth-wwxd) and [`scxvid`](https://github.com/dubhater/vapoursynth-scxvid) (depending on settings): For keyframe generation
+   ```powershell
+   ninja -C build                  # Dual-track build (aegisub.exe + aegisub-qt.exe)
+   ninja -C build src/qt_ui/aegisub-qt.exe aegisub-gmo
+   ```
 
+3. **Run offscreen Qt regression tests (37/37)**:
 
-# Aegisub
+   Build the test executables (`src/qt_ui/qt-stage15-integration-test.exe`, `src/qt_ui/qt-ass-tag-utils-test.exe`, `src/qt_ui/qt-ass-highlighter-test.exe`, `src/qt_ui/qt-audio-spectrum-test.exe`) and run with Qt offscreen environment variables set:
 
-For binaries and general information [see the homepage](http://www.aegisub.org).
+   ```powershell
+   $env:QT_QPA_PLATFORM = "offscreen"
+   $env:QT_QUICK_BACKEND = "software"
+   $env:QT_QPA_FONTDIR = "C:/Windows/Fonts"
+   meson test -C build --no-rebuild -j1 'qt-*'
+   ```
 
-The bug tracker can be found at https://github.com/Aegisub/Aegisub/issues.
+4. **Package Windows x64 portable archive**:
 
-Support is available on [Discord](https://discord.com/invite/AZaVyPr) or [IRC](irc://irc.rizon.net/aegisub).
+   ```powershell
+   python src/qt_ui/packaging/package_windows.py `
+     --qt-dir <path-to-qt-6.6.3-msvc2019_64> `
+     --build-dir build `
+     --zip-out build/aegisub-qt-portable.zip
+   ```
 
-## Building Aegisub
+See [docs/qt6-frontend.md](docs/qt6-frontend.md) (§4) and [.github/workflows/ci.yml](.github/workflows/ci.yml) for full environment setup and CI details.
 
-### Windows
+### Credits & License
 
-Prerequisites:
+- **Upstream Projects**:
+  - [Aegisub](https://aegisub.org) ([`TypesettingTools/Aegisub`](https://github.com/TypesettingTools/Aegisub)) — original subtitle editor and `libaegisub` core.
+  - [`arch1t3cht/Aegisub`](https://github.com/arch1t3cht/Aegisub) — upstream fork (`feature` branch) serving as the direct base of this repository.
+- **Icons**:
+  - [Google Material Symbols](https://github.com/google/material-design-icons) — licensed under the Apache License 2.0 (see [src/qt_ui/icons/LICENSE](src/qt_ui/icons/LICENSE) and [src/qt_ui/icons/README.md](src/qt_ui/icons/README.md)).
+- **License**:
+  - Files in this repository are licensed under GPL-compatible BSD-style licenses unless otherwise noted; see [LICENCE](LICENCE) and individual file headers for details (`src/gl/` under MIT, `src/MatroskaParser.(c|h)` under BSDL, `universalchardet/` under MPL 1.1).
+  - Windows and OS X release builds are distributed under **GPLv2** due to including `fftw3`.
 
-1. Visual Studio (Community edition of any recent version is fine)
-2. The June 2010 DirectX SDK (the final release before DirectSound was dropped)
-3. Python 3
-4. Meson
-5. CMake
-6. Powershell execution policy set to Unrestricted
+---
 
-There are a few optional dependencies that must be installed and on your PATH:
+## 中文
 
-1. msgfmt, to build the translations
-2. InnoSetup, to build the regular installer
-3. 7zip, to build the regular installer
-4. Moonscript, to build the regular installer
+### 简介
 
-All other dependencies are either stored in the repository or are included as submodules.
+**Aegisub-Qt**（`SorakuraDes/Aegisub-Qt`）是基于 [`arch1t3cht/Aegisub`](https://github.com/arch1t3cht/Aegisub) 重构的 **Qt 6（QML / Qt Quick Controls Material 3）** Windows 桌面端字幕编辑前端。
 
-Building:
+- **Qt 前端零 wxWidgets 依赖**：`aegisub-qt.exe` 及其配套 Qt 目标在编译、链接与运行时均已彻底脱离 wxWidgets（166/166 个 Qt 编译单元零 wx 头文件/宏/PCH，链接阶段 0/8 `libwx*.a` 静态库，全部 Qt PE 产物零 wx DLL 导入）。
+- **双轨制构建架构**：保留原版 wxWidgets 前端（`aegisub.exe`）与 `libaegisub/` 核心逻辑不变，可与 `aegisub-qt.exe` 并行构建；所有新增 Qt C++ ViewModel、隔离桥接层与 QML 视图均位于 `src/qt_ui/` 目录。
 
-1. Clone Aegisub's repository: `git clone https://github.com/arch1t3cht/Aegisub.git`
-2. From the Visual Studio "x64 Native Tools Command Prompt", generate the build directory: `meson build -Ddefault_library=static` (if building for release, add `--buildtype=release`)
-3. Build with `cd build` and `ninja`
+### 下载与运行
 
-You should now have a binary: `aegisub.exe`.
+1. 前往 [GitHub Releases](https://github.com/SorakuraDes/Aegisub-Qt/releases) 下载 Windows x64 便携版压缩包 `aegisub-qt-portable.zip`（可配合同页提供的 `aegisub-qt-portable.zip.sha256` 校验文件完整性）。
+2. 将压缩包解压至任意可写目录，直接运行 `aegisub-qt.exe` 即可。
+3. **便携模式目录说明**：便携版内置 `aegisub-qt.portable` 标记文件，运行时的用户配置（`config.json`、`mru.json`、`hotkey.json`、样式库、自动保存与备份）及本地缓存（如 `ffms2cache/`）均写入可执行文件同级的 `.qt_user/` 与 `.qt_local/` 目录，不会读写 `%APPDATA%\Aegisub` 或 `%LOCALAPPDATA%\Aegisub`。
+4. **Windows SmartScreen 提示**：由于本开源软件尚未进行代码签名，首次运行 `aegisub-qt.exe` 时可能会触发 Windows SmartScreen 安全提示。在确认包体来自 `SorakuraDes/Aegisub-Qt` 官方 Releases 且 SHA-256 校验无误后，可点击 **更多信息** -> **仍要运行**。
 
-Installer:
+### 当前功能范围与完成度
 
-You can generate the installer with `ninja win-installer` after a successful build. This assumes a working internet connection and installation of the optional dependencies.
+以下信息基于代码库 **Stage 40** 基线：
 
-You can generate the portable zip with `ninja win-portable` after a successful build.
+- **界面与操作对齐度**：
+  - 主工具栏：**28/28**（完整覆盖 `default_toolbar.json`）。
+  - 默认热键：**91/91**（支持 `Always`/Medusa 优先级及设置页热键管理）。
+  - 右键菜单：字幕网格右键 **23/23**，视频面板右键 **8/8**。
+  - 偏好设置：适用项 **123/123**（原版 157 项中 `HAVE 123 / NA 34`，详见 [docs/preferences-parity.md](docs/preferences-parity.md)）。
+- **音视频与时间轴打轴**：
+  - 基于 **FFMS2** 的音视频解码与多轨道探测/选轨、基于 **libass** 的实时字幕渲染，以及 Dummy 测试视频/音频生成。
+  - 基于 **XAudio2** 的音频播放（无音频输出设备环境自动降级为墙钟静音播放）、波形与 FFT 频谱显示、`Audio/Auto/Commit` 自动提交与 `Audio/Next Line on Commit` 自动跳转下一行。
+  - 外部 VFR 时间码（Timecodes）与关键帧（Keyframes）读写、关键帧标记与吸附、`Snap to Scene`、纵横比覆写（Override AR）、BBC Overscan 遮罩以及 **Detached Video 独立视频窗口**。
+  - 卡拉 OK 模式：UTF-8/字素簇安全音节切分、`\k` / `\kf` / `\ko` 边界打轴试听与按音节拆分行（`Split Lines (by karaoke)`）。
+- **视觉排版与字幕编辑工具**：
+  - **8 个支持多选与单步合并撤销的视觉排版工具**：`Drag/Pos`、`Move`、`Rotate Z`、`Scale`、`Rect Clip`、`Rotate XY`、`Vector Clip` 与 `Perspective`。
+  - ASS/SSA/SRT 字幕读写（支持指定字符集打开/另存与 MKV 内嵌字幕提取）、文件拖放与命令行多文件加载、ASS 行折叠（Folds）、字幕网格局部增量更新与左键拖拽多选/表头点击排序、EditBox 快捷排版栏与 ASS 语法高亮/Call Tips 提示。
+  - 查找与替换（支持正则）、样式管理器与 `.sty` 样式库、Shift Times、Select Lines、Paste Over、附件管理器、Fonts Collector（目录复制与 ZIP 打包）、Styling Assistant、Translation Assistant、Align to Video by Key Point、Timing Post-Processor、**Hunspell** 拼写检查（独立窗口与 EditBox 实时下划线检查）、**Kanji Timer**、**Resample Resolution**（含 `Transform Framerate` 导出滤镜与分辨率失配弹窗策略记忆）及自动保存/备份恢复。
+- **Automation 4**：
+  - 完整 **LuaJIT + MoonScript** Automation 4 运行时：支持 autoload / include 目录、随脚本保存的本地脚本（`Path/Automation/Base` 与 `$`/`~`/`/` 解析）、`dialog.display` 对话框、进度与状态栏反馈、文件选择器、导出滤镜（含内置 `Fix Styles` 与 `Transform Framerate`），以及 `aegisub.clipboard`、`aegisub.get_frame`、`aegisub.get_audio_selection` 与 `aegisub.gui.*` 接口。
+- **桌面体验与多语言**：
+  - 自定义无边框一体化标题栏（适配 Windows `DWMWA_USE_IMMERSIVE_DARK_MODE`）、Material 3 / Monet 深浅双主题及分组颜色覆盖。
+  - 支持 **简体中文（`zh_CN`）**、**繁体中文（`zh_TW`）**、**英文（`en_US`）** 及内置 `.mo` 语言目录的实时切换。
 
-### OS X
+详细架构设计、实现记录与分阶段验收日志请参阅 [docs/qt6-frontend.md](docs/qt6-frontend.md) 与 [docs/preferences-parity.md](docs/preferences-parity.md)。
 
-A vaguely recent version of Xcode and the corresponding command-line tools are required.
+### 已知限制
 
-For personal usage, you can use pip and homebrew to install almost all of Aegisub's dependencies:
+- **支持平台**：当前仅支持 **Windows x64**（非 Windows 平台在 `src/qt_ui/meson.build` 中自动跳过 Qt 前端构建）。
+- **字幕格式**：未包含低频旧字幕格式（EBU STL、MicroDVD、Encore、TranStation、TTXT 及纯文本导入）；Qt 前端支持 `.ass`、`.ssa`、`.srt` 与 `.mkv`/`.mka`/`.mks` 内嵌字幕提取。
+- **音视频后端**：Qt 前端未链接 `AviSynth`、`VapourSynth` 与 `BestSource`（及 PortAudio/OSS/DirectSound 音频后端），音视频固定使用 FFMS2 + `libass` + `XAudio2`。
+- **Hunspell 词典**：仓库与便携包均未内置 `.dic`/`.aff` 拼写词典；如需使用拼写检查，请自备配对的 `.dic` 与 `.aff` 文件放入 `aegisub-qt.exe` 同级 `dictionaries/` 目录，或在偏好设置中指定 `Path/Dictionary`。
 
-    pip3 install meson
-    brew install cmake ninja pkg-config  libass boost zlib ffms2 fftw hunspell
-    export LDFLAGS="-L/usr/local/opt/icu4c/lib"
-    export CPPFLAGS="-I/usr/local/opt/icu4c/include"
-    export PKG_CONFIG_PATH="/usr/local/opt/icu4c/lib/pkgconfig"
+### 从源码构建与便携打包
 
-Once the dependencies are installed, build Aegisub with `meson build && meson compile -C build`.
+Windows x64 构建环境要求：Visual Studio（MSVC x64 开发者命令行环境）、**Qt 6.6.3**（`win64_msvc2019_64`，包含 `Core`、`Gui`、`Qml`、`Quick`、`Svg`，运行回归测试另需 `Test`）、Python 3.12+、Meson、Ninja、CMake 与 `gettext`（`msgfmt`）。
 
-#### Build dmg
+1. **配置双轨构建**（在 x64 MSVC 开发者命令行中执行）：
 
-```bash
-meson build_static -Ddefault_library=static -Dbuildtype=debugoptimized -Dbuild_osx_bundle=true -Dlocal_boost=true
-meson compile -C build_static
-meson test -C build_static --verbose
-meson compile osx-bundle -C build_static
-meson compile osx-build-dmg -C build_static
-```
+   ```powershell
+   meson setup build -Dbuildtype=release -Ddefault_library=static `
+     -Davisynth=disabled -Dbestsource=disabled -Dvapoursynth=disabled
+   ```
 
-## Updating Moonscript
+2. **编译构建**：
 
-From within the Moonscript repository, run `bin/moon bin/splat.moon -l moonscript moonscript/ > bin/moonscript.lua`.
-Open the newly created `bin/moonscript.lua`, and within it make the following changes:
+   ```powershell
+   ninja -C build                  # 全量双轨构建（aegisub.exe + aegisub-qt.exe）
+   ninja -C build src/qt_ui/aegisub-qt.exe aegisub-gmo
+   ```
 
-1. Prepend the final line of the file, `package.preload["moonscript"]()`, with a `return`, producing `return package.preload["moonscript"]()`.
-2. Within the function at `package.preload['moonscript.base']`, remove references to `moon_loader`, `insert_loader`, and `remove_loader`. This means removing their declarations, definitions, and entries in the returned table.
-3. Within the function at `package.preload['moonscript']`, remove the line `_with_0.insert_loader()`.
+3. **运行离屏 Qt 回归测试（37/37）**：
 
-The file is now ready for use, to be placed in `automation/include` within the Aegisub repo.
+   先编译测试可执行目标（`src/qt_ui/qt-stage15-integration-test.exe`、`src/qt_ui/qt-ass-tag-utils-test.exe`、`src/qt_ui/qt-ass-highlighter-test.exe`、`src/qt_ui/qt-audio-spectrum-test.exe`），配置离屏环境变量后执行：
 
-## License
+   ```powershell
+   $env:QT_QPA_PLATFORM = "offscreen"
+   $env:QT_QUICK_BACKEND = "software"
+   $env:QT_QPA_FONTDIR = "C:/Windows/Fonts"
+   meson test -C build --no-rebuild -j1 'qt-*'
+   ```
 
-All files in this repository are licensed under various GPL-compatible BSD-style licenses; see LICENCE and the individual source files for more information.
-The official Windows and OS X builds are GPLv2 due to including fftw3.
+4. **生成 Windows x64 便携包**：
+
+   ```powershell
+   python src/qt_ui/packaging/package_windows.py `
+     --qt-dir <Qt-6.6.3-msvc2019_64-路径> `
+     --build-dir build `
+     --zip-out build/aegisub-qt-portable.zip
+   ```
+
+完整本地环境配置与 CI 流程请参阅 [docs/qt6-frontend.md](docs/qt6-frontend.md)（§4）与 [.github/workflows/ci.yml](.github/workflows/ci.yml)。
+
+### 致谢与许可
+
+- **上游项目**：
+  - [Aegisub](https://aegisub.org)（[`TypesettingTools/Aegisub`](https://github.com/TypesettingTools/Aegisub)）—— 原版字幕编辑软件与 `libaegisub` 核心库。
+  - [`arch1t3cht/Aegisub`](https://github.com/arch1t3cht/Aegisub) —— 本仓库直接基于其 `feature` 分支展开重构。
+- **图标资源**：
+  - [Google Material Symbols](https://github.com/google/material-design-icons) —— 采用 Apache License 2.0 许可（详见 [src/qt_ui/icons/LICENSE](src/qt_ui/icons/LICENSE) 与 [src/qt_ui/icons/README.md](src/qt_ui/icons/README.md)）。
+- **开源许可**：
+  - 本仓库文件除另有说明外均采用兼容 GPL 的 BSD 风格许可协议，完整条款及例外目录见 [LICENCE](LICENCE) 与各源码文件头（`src/gl/` 为 MIT、`src/MatroskaParser.(c|h)` 为 BSDL、`universalchardet/` 为 MPL 1.1）。
+  - Windows 与 OS X 发行构建因包含 `fftw3` 而整体适用 **GPLv2** 许可。
