@@ -9,7 +9,7 @@ import QtQuick.Layouts
 // the DummyVideoProvider with exactly these parameters through
 // VideoViewModel::openDummyVideoOptions(), which also persists the last choice
 // under Video/Dummy/* and Colour/Video Dummy/Last Colour.
-Dialog {
+ThemedDialog {
     id: root
     objectName: "dummyVideoDialog"
     title: i18n.t("Dummy video options")
@@ -19,14 +19,9 @@ Dialog {
     padding: 16
     closePolicy: Popup.CloseOnEscape
 
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
-
     background: Rectangle {
         color: themeVM.surfaceContainer
-        radius: themeVM.radiusMedium
+        radius: themeVM.radiusDialog
         border.width: 1
         border.color: themeVM.outline
     }
@@ -183,7 +178,7 @@ Dialog {
                     objectName: "dummyColorSwatch"
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 26
-                    radius: 4
+                    radius: themeVM.radiusSmall
                     color: root.chosenColor
                     border.width: 1
                     border.color: themeVM.outline

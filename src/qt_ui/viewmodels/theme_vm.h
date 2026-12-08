@@ -10,6 +10,9 @@ class ThemeViewModel final : public QObject {
     Q_PROPERTY(QColor seedColor READ seedColor WRITE setSeedColor NOTIFY themeChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY themeChanged)
     Q_PROPERTY(QVariantList presetColors READ presetColors CONSTANT)
+    Q_PROPERTY(int radiusDialog READ radiusDialog CONSTANT)
+    Q_PROPERTY(int radiusCard READ radiusCard CONSTANT)
+    Q_PROPERTY(int radiusControl READ radiusControl CONSTANT)
     Q_PROPERTY(int radiusSmall READ radiusSmall CONSTANT)
     Q_PROPERTY(int radiusMedium READ radiusMedium CONSTANT)
     Q_PROPERTY(int controlHeight READ controlHeight CONSTANT)
@@ -24,8 +27,11 @@ public:
     bool darkMode() const { return dark_; }
     void setDarkMode(bool dark);
     QVariantList presetColors() const;
+    int radiusDialog() const { return 12; }
+    int radiusCard() const { return 8; }
+    int radiusControl() const { return 6; }
     int radiusSmall() const { return 4; }
-    int radiusMedium() const { return 6; }
+    int radiusMedium() const { return radiusControl(); }
     int controlHeight() const { return 32; }
     int titleBarHeight() const { return 32; }
     int menuBarHeight() const { return 28; }

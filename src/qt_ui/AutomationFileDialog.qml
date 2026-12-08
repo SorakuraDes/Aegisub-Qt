@@ -81,7 +81,7 @@ Dialogs.FileDialog {
     }
     onRejected: finish([])
 
-    property Dialog collection: Dialog {
+    property Dialog collection: ThemedDialog {
         id: collectionDialog
         objectName: "automationFileCollection"
         parent: Overlay.overlay
@@ -99,7 +99,7 @@ Dialogs.FileDialog {
                 text: picker.collected.map(path => String(path)).join("\n")
                 wrapMode: Text.WrapAnywhere
             }
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Add File...")
                 onClicked: {
                     collection.close()

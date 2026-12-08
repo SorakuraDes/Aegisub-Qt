@@ -9,7 +9,7 @@ import QtQuick.Layouts
 // spectrum + hue slider; both respond to press and drag. The alpha slider can
 // be hidden (alphaMode 0), show ordinary opacity (1) or ASS transparency (2,
 // where 00 is opaque and FF is transparent).
-Dialog {
+ThemedDialog {
     id: root
     objectName: "colorPickerDialog"
     title: i18n.t("Select Color")
@@ -20,14 +20,9 @@ Dialog {
     padding: 14
     closePolicy: Popup.CloseOnEscape
 
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
-
     background: Rectangle {
         color: themeVM.surfaceContainer
-        radius: themeVM.radiusMedium
+        radius: themeVM.radiusDialog
         border.width: 1
         border.color: themeVM.outline
     }
@@ -458,7 +453,7 @@ Dialog {
             Rectangle {
                 Layout.preferredWidth: 52
                 Layout.preferredHeight: 24
-                radius: 3
+                radius: themeVM.radiusSmall
                 color: root.initialDisplayHex
                 border.width: 1
                 border.color: themeVM.outline
@@ -472,7 +467,7 @@ Dialog {
                 objectName: "colorPickerNewSwatch"
                 Layout.preferredWidth: 52
                 Layout.preferredHeight: 24
-                radius: 3
+                radius: themeVM.radiusSmall
                 color: root.currentHex
                 border.width: 1
                 border.color: themeVM.outline
@@ -597,7 +592,7 @@ Dialog {
                     required property string modelData
                     width: 24
                     height: 24
-                    radius: 3
+                    radius: themeVM.radiusSmall
                     color: modelData
                     border.width: 1
                     border.color: themeVM.outlineVariant

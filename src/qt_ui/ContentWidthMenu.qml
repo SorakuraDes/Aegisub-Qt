@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Material
 
-Menu {
+ThemedMenu {
     id: menu
 
     width: {

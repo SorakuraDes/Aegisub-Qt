@@ -40,7 +40,7 @@ ComboBox {
 
         background: Rectangle {
             color: themeVM.surfaceContainer
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
             border.color: themeVM.outlineVariant
         }
     }

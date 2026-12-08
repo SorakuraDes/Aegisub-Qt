@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Material
 
-Dialog {
+ThemedDialog {
     id: dialog
     objectName: "luaDialog"
     parent: Overlay.overlay
@@ -14,10 +14,6 @@ Dialog {
                                 Math.max(320, form.implicitWidth + leftPadding + rightPadding + 16,
                                          buttonStrip.implicitWidth + 24)))
     height: Math.max(0, Math.min(parent ? parent.height - 32 : 600, implicitHeight))
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
 
     property var request: null
     property var pendingResult: false
@@ -129,7 +125,7 @@ Dialog {
             spacing: 6
             Repeater {
                 model: dialog.buttons
-                Button {
+                ToolDialogButton {
                     required property int index
                     required property var modelData
                     objectName: "luaButton_" + index

@@ -101,25 +101,25 @@ Window {
             Layout.fillWidth: true
             enabled: pasteOverVM.canAccept
 
-            Button {
+            ToolDialogButton {
                 objectName: "pasteOverAll"
                 Layout.fillWidth: true
                 text: i18n.t("&All")
                 onClicked: pasteOverVM.selectAll()
             }
-            Button {
+            ToolDialogButton {
                 objectName: "pasteOverNone"
                 Layout.fillWidth: true
                 text: i18n.t("&None")
                 onClicked: pasteOverVM.selectNone()
             }
-            Button {
+            ToolDialogButton {
                 objectName: "pasteOverTimes"
                 Layout.fillWidth: true
                 text: i18n.t("&Times")
                 onClicked: pasteOverVM.selectTimes()
             }
-            Button {
+            ToolDialogButton {
                 objectName: "pasteOverText"
                 Layout.fillWidth: true
                 text: i18n.t("T&ext")
@@ -140,7 +140,7 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Button {
+            ToolDialogButton {
                 objectName: "pasteOverCancel"
                 text: i18n.t("Cancel")
                 onClicked: root.close()

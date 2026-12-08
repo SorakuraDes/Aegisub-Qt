@@ -47,7 +47,7 @@ Window {
         anchors.margins: 16
         spacing: 10
 
-        GroupBox {
+        ThemedGroupBox {
             title: i18n.t("Match")
             Layout.fillWidth: true
             ColumnLayout {
@@ -96,7 +96,7 @@ Window {
             }
         }
 
-        GroupBox {
+        ThemedGroupBox {
             title: i18n.t("Match dialogues/comments")
             Layout.fillWidth: true
             RowLayout {
@@ -148,9 +148,9 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             ToolDialogButton { objectName: "okButton"; text: i18n.t("OK"); primary: true; onClicked: root.accept() }
-            Button { objectName: "applyButton"; text: i18n.t("Apply"); onClicked: selectLinesVM.applySelection() }
+            ToolDialogButton { objectName: "applyButton"; text: i18n.t("Apply"); onClicked: selectLinesVM.applySelection() }
             Item { Layout.fillWidth: true }
-            Button { objectName: "cancelButton"; text: i18n.t("Cancel"); onClicked: root.close() }
+            ToolDialogButton { objectName: "cancelButton"; text: i18n.t("Cancel"); onClicked: root.close() }
         }
     }
 }

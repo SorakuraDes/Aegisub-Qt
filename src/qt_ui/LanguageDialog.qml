@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Dialog {
+ThemedDialog {
     id: dialog
     objectName: "languageDialog"
     parent: Overlay.overlay
@@ -10,10 +10,6 @@ Dialog {
     width: Math.min(440, parent ? parent.width - 24 : 440)
     modal: true
     title: i18n.t("Language")
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
     closePolicy: Popup.CloseOnEscape
 
     readonly property var choices: {
@@ -66,15 +62,16 @@ Dialog {
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight
-            Button {
+            ToolDialogButton {
                 id: cancelButton
                 text: i18n.forced ? i18n.t("Close") : i18n.t("Cancel")
                 onClicked: dialog.reject()
             }
-            Button {
+            ToolDialogButton {
                 objectName: "languageApplyButton"
                 visible: !i18n.forced
                 enabled: picker.currentIndex >= 0
+                primary: true
                 text: i18n.t("OK")
                 onClicked: {
                     if (i18n.setLanguage(picker.currentValue))

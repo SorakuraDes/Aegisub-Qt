@@ -61,7 +61,7 @@ Window {
         property bool emptyToken: tokenText.length === 0
         implicitWidth: emptyToken ? 10 : Math.max(22, tokenLabel.implicitWidth + 10)
         implicitHeight: 28
-        radius: 3
+        radius: themeVM.radiusSmall
         color: tokenBoxRoot.highlighted ? themeVM.primaryContainer
              : tokenBoxRoot.matched ? themeVM.surfaceContainerHigh
              : themeVM.surfaceContainerLow
@@ -85,7 +85,7 @@ Window {
         anchors.margins: 16
         spacing: 12
 
-        GroupBox {
+        ThemedGroupBox {
             id: textGroupBox
             Layout.fillWidth: true
             title: i18n.t("Text")
@@ -122,7 +122,7 @@ Window {
                     Layout.fillWidth: true
                     implicitHeight: 74
                     focus: true
-                    radius: themeVM.radiusSmall
+                    radius: themeVM.radiusCard
                     color: themeVM.surface
                     border.width: activeFocus ? 2 : 1
                     border.color: activeFocus ? themeVM.primary : themeVM.outlineVariant
@@ -306,7 +306,7 @@ Window {
                 Layout.fillHeight: true
                 spacing: 12
 
-                GroupBox {
+                ThemedGroupBox {
                     Layout.fillWidth: true
                     title: i18n.t("Styles")
 
@@ -352,7 +352,7 @@ Window {
                     }
                 }
 
-                GroupBox {
+                ThemedGroupBox {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     title: i18n.t("Shortcut Keys")
@@ -372,7 +372,7 @@ Window {
                 }
             }
 
-            GroupBox {
+            ThemedGroupBox {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 200
                 title: i18n.t("Commands")

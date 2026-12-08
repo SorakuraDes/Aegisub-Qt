@@ -154,32 +154,25 @@ Window {
             Layout.fillWidth: true
             spacing: 8
 
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Find Next")
                 icon.source: "qrc:/icons/search.svg"
-                icon.color: themeVM.onPrimary
                 icon.width: 18
                 icon.height: 18
-                padding: 6
-                leftPadding: 10
-                rightPadding: 10
-                topInset: 0
-                bottomInset: 0
-                leftInset: 0
-                rightInset: 0
-                palette.buttonText: themeVM.onPrimary
-                highlighted: true
+                leftPadding: 12
+                rightPadding: 12
+                primary: true
                 onClicked: searchVM.findNext()
             }
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Find Prev")
                 onClicked: searchVM.findPrev()
             }
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Replace")
                 onClicked: searchVM.replaceCurrent()
             }
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Replace All")
                 onClicked: searchVM.replaceAll()
             }

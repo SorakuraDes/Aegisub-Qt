@@ -113,7 +113,7 @@ Window {
                     selectByMouse: true
                     background: Rectangle {
                         implicitHeight: 36
-                        radius: themeVM.radiusSmall
+                        radius: themeVM.radiusControl
                         color: styleField.invalid ? (themeVM.darkMode ? "#64363c" : "#ffdadb")
                                                   : themeVM.surfaceContainerHighest
                         border.color: styleField.activeFocus ? themeVM.primary : themeVM.outlineVariant

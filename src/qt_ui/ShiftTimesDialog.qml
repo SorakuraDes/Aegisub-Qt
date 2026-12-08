@@ -299,14 +299,14 @@ Window {
 
             Item { Layout.fillWidth: true }
 
-            Button {
+            ToolDialogButton {
                 objectName: "shiftTimesApplyButton"
                 text: i18n.t("Apply")
-                highlighted: true
+                primary: true
                 onClicked: shiftTimesVM.applyShift()
             }
 
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Close")
                 onClicked: shiftWindow.close()
             }

@@ -41,6 +41,10 @@
     <file>AttachmentsDialog.qml</file>
     <file>FontsCollectorDialog.qml</file>
     <file>ToolDialogButton.qml</file>
+    <file>ThemedDialog.qml</file>
+    <file>ThemedDialogButtonBox.qml</file>
+    <file>ThemedMenu.qml</file>
+    <file>ThemedGroupBox.qml</file>
     <file>ResampleDialog.qml</file>
     <file>TrackPickerDialog.qml</file>
     <file>ShortcutMenuItem.qml</file>

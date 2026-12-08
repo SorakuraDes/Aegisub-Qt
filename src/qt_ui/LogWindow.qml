@@ -34,7 +34,7 @@ Window {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: themeVM.radiusSmall
+            radius: themeVM.radiusCard
             color: themeVM.surfaceContainer
 
             ScrollView {
@@ -65,20 +65,20 @@ Window {
 
         RowLayout {
             Layout.fillWidth: true
-            Button {
+            ToolDialogButton {
                 objectName: "logCopyButton"
                 text: i18n.t("Copy")
                 enabled: logVM.text.length > 0
                 onClicked: logVM.copy()
             }
-            Button {
+            ToolDialogButton {
                 objectName: "logClearButton"
                 text: i18n.t("Clear")
                 enabled: logVM.text.length > 0
                 onClicked: logVM.clear()
             }
             Item { Layout.fillWidth: true }
-            Button {
+            ToolDialogButton {
                 text: i18n.t("Close")
                 onClicked: logWindow.close()
             }

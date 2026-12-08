@@ -738,7 +738,7 @@ ApplicationWindow {
                 }
             }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("File")
             width: 310
             delegate: ShortcutMenuItem {}
@@ -769,7 +769,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Exit"); commandId: "app/exit"}
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Edit")
             width: 295
             CommandMenuItem {
@@ -801,7 +801,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Find and Replace..."); commandId: "edit/find_replace"}
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Subtitle")
             width: 365
             delegate: ShortcutMenuItem {}
@@ -811,7 +811,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Resample Resolution..."); commandId: "tool/resampleres"}
             CommandMenuItem { text: i18n.t("Spell Checker..."); commandId: "subtitle/spellcheck" }
             MenuSeparator {}
-            Menu {
+            ThemedMenu {
                 title: i18n.t("Insert Lines")
                 width: 210
                 CommandMenuItem { text: i18n.t("Before Current"); commandId: "subtitle/insert/before"}
@@ -840,7 +840,7 @@ ApplicationWindow {
                 commandId: "edit/line/delete"
             }
             MenuSeparator {}
-            Menu {
+            ThemedMenu {
                 id: joinLinesMenu
                 title: i18n.t("Join Lines")
                 width: 210
@@ -855,7 +855,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Close all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/close_all"}
             CommandMenuItem { text: i18n.t("Clear all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/clear_all"}
             MenuSeparator {}
-            Menu {
+            ThemedMenu {
                 title: i18n.t("Sort All Lines")
                 width: 210
                 CommandMenuItem { text: i18n.t("Start Time"); commandId: "grid/sort/start"}
@@ -867,7 +867,7 @@ ApplicationWindow {
                 CommandMenuItem { text: i18n.t("Stripped Text"); commandId: "grid/sort/text_stripped"}
                 CommandMenuItem { text: i18n.t("Layer"); commandId: "grid/sort/layer"}
             }
-            Menu {
+            ThemedMenu {
                 title: i18n.t("Sort Selected Lines")
                 width: 210
                 CommandMenuItem { text: i18n.t("Start Time"); enabled: mainWindow.canJoin; commandId: "grid/sort/start/selected"}
@@ -884,7 +884,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Select All"); commandId: "subtitle/select/all"; hotkeyContext: "Subtitle Grid"}
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Timing")
             width: 290
             delegate: ShortcutMenuItem {}
@@ -904,7 +904,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Snap to Scene"); enabled: mainWindow.canSplit && videoVM.keyframeCount > 0; commandId: "time/snap/scene"}
             CommandMenuItem { text: i18n.t("Shift to Current Frame"); enabled: mainWindow.canSplit; commandId: "time/frame/current"}
             MenuSeparator {}
-            Menu {
+            ThemedMenu {
                 title: i18n.t("Make Times Continuous")
                 width: 210
                 CommandMenuItem { text: i18n.t("Change Start"); enabled: mainWindow.canJoin; commandId: "time/continuous/start"}
@@ -915,7 +915,7 @@ ApplicationWindow {
             CommandMenuItem { objectName: "addLeadOutMenuItem"; text: i18n.t("Add lead out"); enabled: mainWindow.hasSelection; commandId: "time/lead/out"; hotkeyContext: "Audio"}
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Video")
             objectName: "videoMenu"
             width: 300
@@ -954,7 +954,7 @@ ApplicationWindow {
                 checkable: true
                 checked: videoVM.detached
             }
-            Menu {
+            ThemedMenu {
                 objectName: "zoomMenu"
                 title: i18n.t("Set Zoom")
                 enabled: videoVM.hasVideo
@@ -963,7 +963,7 @@ ApplicationWindow {
                 CommandMenuItem { text: "100%"; enabled: !videoVM.detached; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 100; commandId: "video/zoom/100"; hotkeyContext: "Video"}
                 CommandMenuItem { text: "200%"; enabled: !videoVM.detached; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 200; commandId: "video/zoom/200"; hotkeyContext: "Video"}
             }
-            Menu {
+            ThemedMenu {
                 objectName: "aspectRatioMenu"
                 title: i18n.t("Override AR")
                 enabled: videoVM.hasVideo
@@ -993,7 +993,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Jump Video to End"); enabled: mainWindow.canJump; commandId: "video/jump/end"}
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Audio")
             width: 300
             delegate: ShortcutMenuItem {}
@@ -1033,7 +1033,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        ThemedMenu {
             id: automationMenu
             objectName: "automationMenu"
             title: i18n.t("Automation")
@@ -1064,7 +1064,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("View")
             width: 240
             CommandMenuItem {
@@ -1103,7 +1103,7 @@ ApplicationWindow {
             }
         }
 
-        Menu {
+        ThemedMenu {
             title: i18n.t("Help")
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Contents"); commandId: "help/contents" }
@@ -1158,7 +1158,7 @@ ApplicationWindow {
             subtitleToolNotice.open()
         }
     }
-    Dialog {
+    ThemedDialog {
         id: subtitleToolNotice
         objectName: "subtitleToolNotice"
         property string message: ""
@@ -1166,7 +1166,7 @@ ApplicationWindow {
         width: Math.min(480, mainWindow.width - 32)
         modal: true
         contentItem: Label { text: subtitleToolNotice.message; wrapMode: Text.WordWrap }
-        footer: DialogButtonBox {
+        footer: ThemedDialogButtonBox {
             ToolDialogButton { text: i18n.t("OK"); primary: true; onClicked: subtitleToolNotice.close() }
         }
     }
@@ -1178,7 +1178,7 @@ ApplicationWindow {
             assistantNotice.open()
         }
     }
-    Dialog {
+    ThemedDialog {
         id: assistantNotice
         objectName: "translationAssistantNotice"
         title: i18n.t("Translation Assistant")
@@ -1187,7 +1187,7 @@ ApplicationWindow {
         modal: true
         property string message
         contentItem: Label { text: assistantNotice.message; wrapMode: Text.WordWrap }
-        footer: DialogButtonBox {
+        footer: ThemedDialogButtonBox {
             ToolDialogButton { text: i18n.t("OK"); primary: true; onClicked: assistantNotice.close() }
         }
     }
@@ -1205,7 +1205,7 @@ ApplicationWindow {
     ExportSubtitlesDialog { id: exportSubtitlesDialog }
     Component {
         id: automationSubmenuFactory
-        Menu {
+        ThemedMenu {
             id: automationSubmenu
             property var entries: []
             width: 320
@@ -1230,7 +1230,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: automationErrorDialog
         objectName: "automationErrorDialog"
         title: i18n.t("Error")
@@ -1255,7 +1255,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: jumpDialog
         objectName: "jumpDialog"
         title: i18n.t("Jump to...")
@@ -1285,7 +1285,7 @@ ApplicationWindow {
                 onTextEdited: jumpDialog.invalid = false
             }
             Label { visible: jumpDialog.invalid; text: i18n.t("Invalid frame or timecode") }
-            Button { Layout.alignment: Qt.AlignRight; text: i18n.t("Jump"); onClicked: jumpDialog.jump() }
+            ToolDialogButton { Layout.alignment: Qt.AlignRight; text: i18n.t("Jump"); primary: true; onClicked: jumpDialog.jump() }
         }
     }
 
@@ -1307,7 +1307,7 @@ ApplicationWindow {
         onOpenRequested: path => mainWindow.requestAction("autosave", path)
     }
 
-    Dialog {
+    ThemedDialog {
         id: linkedMediaDialog
         title: i18n.t("Load Linked Files?")
         modal: true
@@ -1336,14 +1336,13 @@ ApplicationWindow {
 
     ResampleDialog { id: resampleDialog }
 
-    Dialog {
+    ThemedDialog {
         id: resolutionMismatchDialog
         objectName: "resolutionMismatchDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(520, mainWindow.width - 32)
         modal: true
-        Material.elevation: 0
         title: i18n.t("Resolution mismatch")
         property int scriptWidth: 0
         property int scriptHeight: 0
@@ -1478,7 +1477,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: charsetPickerDialog
         objectName: "charsetPickerDialog"
         property string mode: "open"
@@ -1532,7 +1531,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: srtLossyWarningDialog
         objectName: "srtLossyWarningDialog"
         parent: Overlay.overlay
@@ -1629,7 +1628,7 @@ ApplicationWindow {
         onAccepted: videoVM.saveKeyframesFile(selectedFile)
     }
 
-    Dialog {
+    ThemedDialog {
         id: customArDialog
         objectName: "customArDialog"
         title: i18n.t("Enter aspect ratio")
@@ -1675,7 +1674,7 @@ ApplicationWindow {
     }
 
     // Material 3 style guard against losing unsaved changes.
-    Dialog {
+    ThemedDialog {
         id: unsavedDialog
         objectName: "unsavedDialog"
         anchors.centerIn: Overlay.overlay
@@ -1684,7 +1683,6 @@ ApplicationWindow {
         title: i18n.t("Unsaved Changes")
         standardButtons: Dialog.NoButton
         closePolicy: Popup.NoAutoClose
-        Material.elevation: 0
 
         contentItem: ColumnLayout {
             spacing: 16
@@ -1861,7 +1859,7 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 8
             visible: workspaceDropArea.containsDrag
-            radius: themeVM.radiusMedium
+            radius: themeVM.radiusCard
             color: Qt.rgba(themeVM.primaryContainer.r, themeVM.primaryContainer.g,
                            themeVM.primaryContainer.b, 0.22)
             border.width: 2
@@ -1871,7 +1869,7 @@ ApplicationWindow {
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 32, dropHintRow.implicitWidth + 32)
                 height: dropHintRow.implicitHeight + 20
-                radius: themeVM.radiusMedium
+                radius: themeVM.radiusCard
                 color: themeVM.surfaceContainerHigh
                 border.width: 1
                 border.color: themeVM.primary

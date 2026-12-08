@@ -128,7 +128,7 @@ Window {
     }
     onActiveChanged: if (!active && hotkeysItem) hotkeysItem.cancelRecording()
 
-    Dialog {
+    ThemedDialog {
         id: restoreDialog
         objectName: "hotkeyRestoreDialog"
         parent: Overlay.overlay
@@ -141,7 +141,7 @@ Window {
             color: themeVM.onSurface
             wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
+        footer: ThemedDialogButtonBox {
             ToolDialogButton {
                 objectName: "hotkeyCancelRestoreDefaults"
                 text: i18n.t("Cancel")
@@ -150,13 +150,14 @@ Window {
             ToolDialogButton {
                 objectName: "hotkeyConfirmRestoreDefaults"
                 text: i18n.t("Restore Defaults")
+                primary: true
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
         onAccepted: if (prefs.hotkeysItem) prefs.hotkeysItem.restoreDefaults()
     }
 
-    Dialog {
+    ThemedDialog {
         id: restoreDefaultsDialog
         objectName: "restoreDefaultsDialog"
         parent: Overlay.overlay
@@ -169,7 +170,7 @@ Window {
             color: themeVM.onSurface
             wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
+        footer: ThemedDialogButtonBox {
             ToolDialogButton {
                 objectName: "preferencesRestoreDefaultsCancel"
                 text: i18n.t("Cancel")
@@ -178,6 +179,7 @@ Window {
             ToolDialogButton {
                 objectName: "preferencesRestoreDefaultsConfirm"
                 text: i18n.t("Restore Defaults")
+                primary: true
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }
@@ -712,15 +714,23 @@ Window {
                                         onClicked: hotkeys.startRecording(commandRow.modelData.context, commandRow.modelData.command, bindingRow.modelData)
                                     }
                                     ToolButton {
+                                        id: removeShortcutBtn
                                         objectName: "hotkeyRemove" + commandRow.suffix + "/" + bindingRow.index
                                         visible: commandRow.modelData.managed
                                         Accessible.name: i18n.t("Remove shortcut") + ": " + editBinding.text + " (" + commandTitle.text + ")"
                                         icon.source: "qrc:/icons/close.svg"
                                         icon.width: 16; icon.height: 16
+                                        icon.color: enabled ? themeVM.onSurface : themeVM.onSurfaceVariant
                                         Layout.preferredWidth: hotkeys.rowActionWidth
                                         Layout.minimumWidth: Layout.preferredWidth
                                         Layout.maximumWidth: Layout.preferredWidth
                                         Layout.preferredHeight: 32
+                                        background: Rectangle {
+                                            radius: themeVM.radiusSmall
+                                            color: removeShortcutBtn.down ? themeVM.surfaceContainerHighest
+                                                 : removeShortcutBtn.hovered && removeShortcutBtn.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                                            border.color: removeShortcutBtn.visualFocus ? themeVM.primary : "transparent"
+                                        }
                                         ToolTip.visible: hovered || visualFocus
                                         ToolTip.text: Accessible.name
                                         ToolTip.delay: 400
@@ -730,16 +740,24 @@ Window {
                             }
                         }
                         ToolButton {
+                            id: addShortcutBtn
                             objectName: "hotkeyAdd" + commandRow.suffix
                             enabled: commandRow.modelData.managed
                             opacity: enabled ? 1 : 0
                             Accessible.name: i18n.t("Add shortcut") + ": " + commandTitle.text
                             icon.source: "qrc:/icons/add.svg"
                             icon.width: 16; icon.height: 16
+                            icon.color: enabled ? themeVM.onSurface : themeVM.onSurfaceVariant
                             Layout.preferredWidth: hotkeys.rowActionWidth
                             Layout.minimumWidth: Layout.preferredWidth
                             Layout.maximumWidth: Layout.preferredWidth
                             Layout.preferredHeight: 32
+                            background: Rectangle {
+                                radius: themeVM.radiusSmall
+                                color: addShortcutBtn.down ? themeVM.surfaceContainerHighest
+                                     : addShortcutBtn.hovered && addShortcutBtn.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                                border.color: addShortcutBtn.visualFocus ? themeVM.primary : "transparent"
+                            }
                             ToolTip.visible: hovered || visualFocus
                             ToolTip.text: Accessible.name
                             ToolTip.delay: 400
@@ -849,7 +867,7 @@ Window {
                                 visible: !colorRow.alpha && !colorRow.toggle
                                 Layout.preferredWidth: 24
                                 Layout.preferredHeight: 24
-                                radius: 4
+                                radius: themeVM.radiusSmall
                                 color: colorRow.alpha || colorRow.toggle ? "transparent" : colorRow.value
                                 border.color: themeVM.outline
                                 MouseArea {
@@ -930,6 +948,11 @@ Window {
                         ToolTip.text: i18n.t(modelData.name)
                         ToolTip.delay: 400
                         onClicked: themeVM.seedColor = modelData.color
+                        background: Rectangle {
+                            radius: themeVM.radiusSmall
+                            color: swatch.down ? themeVM.surfaceContainerHighest
+                                 : swatch.hovered && swatch.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                        }
                         contentItem: Item {
                             Rectangle {
                                 anchors.centerIn: parent

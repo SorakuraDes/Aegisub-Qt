@@ -5,7 +5,7 @@ import QtQuick.Controls.Material
 import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 
-Dialog {
+ThemedDialog {
     id: dialog
     objectName: "attachmentsDialog"
     parent: Overlay.overlay
@@ -16,15 +16,11 @@ Dialog {
     title: i18n.t("Attachments")
     width: Math.max(0, Math.min(680, parent ? parent.width - 32 : 680))
     height: Math.max(0, Math.min(510, parent ? parent.height - 32 : 510))
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
 
     background: Rectangle {
         objectName: "attachmentsBackground"
         color: themeVM.surfaceContainerHigh
-        radius: 8
+        radius: themeVM.radiusDialog
         border.color: themeVM.outlineVariant
         border.width: 1
     }

@@ -7,7 +7,7 @@ Rectangle {
     objectName: "subtitleGrid"
     readonly property string hotkeyContext: "Subtitle Grid"
     color: themeVM.surface
-    radius: themeVM.radiusMedium
+    radius: themeVM.radiusCard
 
     readonly property real gridFontSize: Math.max(3, preferencesVM.gridFontSize)
     readonly property string gridFontFamily: preferencesVM.gridFontFace || "Tahoma"

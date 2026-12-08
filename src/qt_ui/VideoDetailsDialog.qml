@@ -8,7 +8,7 @@ import QtQuick.Layouts
 // count, duration, keyframe count + source, ColorSpace/RealColorSpace and the
 // decoder/provider type. Copy writes VideoViewModel::videoDetailsText() to the
 // system clipboard.
-Dialog {
+ThemedDialog {
     id: root
     objectName: "videoDetailsDialog"
     title: i18n.t("Video Details")
@@ -19,14 +19,9 @@ Dialog {
     padding: 16
     closePolicy: Popup.CloseOnEscape
 
-    Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
-    Material.accent: themeVM.primary
-    Material.background: themeVM.surfaceContainer
-    Material.foreground: themeVM.onSurface
-
     background: Rectangle {
         color: themeVM.surfaceContainer
-        radius: themeVM.radiusMedium
+        radius: themeVM.radiusDialog
         border.width: 1
         border.color: themeVM.outline
     }

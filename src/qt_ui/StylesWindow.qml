@@ -340,7 +340,7 @@ Window {
                             objectName: "stylePrimarySwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
-                            radius: 3
+                            radius: themeVM.radiusSmall
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(primaryHex.text)
                             MouseArea {
@@ -383,7 +383,7 @@ Window {
                             objectName: "styleSecondarySwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
-                            radius: 3
+                            radius: themeVM.radiusSmall
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(secondaryHex.text)
                             MouseArea {
@@ -426,7 +426,7 @@ Window {
                             objectName: "styleOutlineSwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
-                            radius: 3
+                            radius: themeVM.radiusSmall
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(outlineHex.text)
                             MouseArea {
@@ -469,7 +469,7 @@ Window {
                             objectName: "styleShadowSwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
-                            radius: 3
+                            radius: themeVM.radiusSmall
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(shadowHex.text)
                             MouseArea {
@@ -768,7 +768,7 @@ Window {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 68
-                radius: themeVM.radiusSmall
+                radius: themeVM.radiusCard
                 color: themeVM.surfaceContainerLow
                 border.color: themeVM.outlineVariant
                 clip: true
@@ -818,7 +818,7 @@ Window {
             Layout.fillHeight: true
             border.color: themeVM.outlineVariant
             color: themeVM.surfaceContainerLow
-            radius: themeVM.radiusSmall
+            radius: themeVM.radiusCard
 
             StyleSelectionList {
                 id: listing
@@ -892,7 +892,7 @@ Window {
         Item { Layout.preferredHeight: importButton.implicitHeight; visible: pane.storage }
     }
 
-    Dialog {
+    ThemedDialog {
         id: catalogNameDialog
         objectName: "newStyleCatalogDialog"
         anchors.centerIn: Overlay.overlay
@@ -929,7 +929,7 @@ Window {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: deleteDialog
         objectName: "deleteStylesDialog"
         property bool isCatalog: false
@@ -964,7 +964,7 @@ Window {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: conflictDialog
         objectName: "styleConflictDialog"
         anchors.centerIn: Overlay.overlay
@@ -1003,7 +1003,7 @@ Window {
         onAccepted: stylesWindow.openImportSelection(selectedFile)
     }
 
-    Dialog {
+    ThemedDialog {
         id: chooseImport
         objectName: "styleImportSelectionDialog"
         anchors.centerIn: Overlay.overlay
