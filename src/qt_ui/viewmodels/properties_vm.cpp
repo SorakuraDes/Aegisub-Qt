@@ -62,17 +62,37 @@ PropertiesViewModel::PropertiesViewModel(AssFile *file, TranslationService *i18n
     coalesce_timer_.setInterval(kCoalesceWindowMs);
     connect(&coalesce_timer_, &QTimer::timeout, this, [this] { commit_id_ = -1; });
 
+    if (file_)
+        commit_connection_ = file_->AddCommitListener(&PropertiesViewModel::onFileCommitted, this);
     if (undo_manager_)
         connect(undo_manager_, &UndoManager::restored, this, &PropertiesViewModel::onRestored);
+}
+
+void PropertiesViewModel::notifyScriptInfoChanged() {
+    emit scriptTitleChanged();
+    emit playResXChanged();
+    emit playResYChanged();
+    emit layoutResXChanged();
+    emit layoutResYChanged();
+    emit scriptInfoChanged();
+}
+
+void PropertiesViewModel::onFileCommitted(int type) {
+    if ((type & (AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_NEW)) == 0)
+        return;
+    notifyScriptInfoChanged();
 }
 
 void PropertiesViewModel::onRestored() {
     // Undo/redo may have replaced the whole [Script Info] section.
     commit_id_ = -1;
-    emit scriptTitleChanged();
-    emit playResXChanged();
-    emit playResYChanged();
-    emit scriptInfoChanged();
+    notifyScriptInfoChanged();
+}
+
+void PropertiesViewModel::handleDocumentReload() {
+    coalesce_timer_.stop();
+    commit_id_ = -1;
+    notifyScriptInfoChanged();
 }
 
 void PropertiesViewModel::commitScriptInfo(const QString &description) {
@@ -119,6 +139,38 @@ void PropertiesViewModel::setPlayResY(int value) {
     emit playResYChanged();
 }
 
+int PropertiesViewModel::layoutResX() const {
+    return file_ ? file_->GetScriptInfoAsInt("LayoutResX") : 0;
+}
+
+void PropertiesViewModel::setLayoutResX(int value) {
+    if (!file_ || layoutResX() == value)
+        return;
+    file_->SetScriptInfo("LayoutResX", value > 0 ? std::to_string(value) : std::string());
+    commitScriptInfo(QStringLiteral("Edit LayoutResX"));
+    if (value > 0 && layoutResY() > 0)
+        emit layoutResExplicitlyClearedChanged(false);
+    else if (value <= 0 && layoutResY() <= 0)
+        emit layoutResExplicitlyClearedChanged(true);
+    emit layoutResXChanged();
+}
+
+int PropertiesViewModel::layoutResY() const {
+    return file_ ? file_->GetScriptInfoAsInt("LayoutResY") : 0;
+}
+
+void PropertiesViewModel::setLayoutResY(int value) {
+    if (!file_ || layoutResY() == value)
+        return;
+    file_->SetScriptInfo("LayoutResY", value > 0 ? std::to_string(value) : std::string());
+    commitScriptInfo(QStringLiteral("Edit LayoutResY"));
+    if (value > 0 && layoutResX() > 0)
+        emit layoutResExplicitlyClearedChanged(false);
+    else if (value <= 0 && layoutResX() <= 0)
+        emit layoutResExplicitlyClearedChanged(true);
+    emit layoutResYChanged();
+}
+
 QVariantMap PropertiesViewModel::scriptInfoValues() const {
     QVariantMap values;
     if (!file_)
@@ -160,6 +212,8 @@ int PropertiesViewModel::applyScriptInfo(const QVariantMap &values) {
     if (!file_)
         return 0;
 
+    const int prevLayoutX = file_->GetScriptInfoAsInt("LayoutResX");
+    const int prevLayoutY = file_->GetScriptInfoAsInt("LayoutResY");
     int count = 0;
     for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
         if (!isEditableInfoKey(it.key()))
@@ -175,15 +229,19 @@ int PropertiesViewModel::applyScriptInfo(const QVariantMap &values) {
     if (count == 0)
         return 0;
 
+    const int nextLayoutX = file_->GetScriptInfoAsInt("LayoutResX");
+    const int nextLayoutY = file_->GetScriptInfoAsInt("LayoutResY");
+    if (nextLayoutX > 0 && nextLayoutY > 0)
+        emit layoutResExplicitlyClearedChanged(false);
+    else if ((prevLayoutX > 0 || prevLayoutY > 0) && nextLayoutX <= 0 && nextLayoutY <= 0)
+        emit layoutResExplicitlyClearedChanged(true);
+
     // A form OK is one undo step even when several fields changed. The dialog
     // also closes the coalescing window so a following edit starts a new step.
     coalesce_timer_.stop();
     commit_id_ = aegisub_qt::commit(file_, "property changes", AssFile::COMMIT_SCRIPTINFO, -1);
 
-    emit scriptTitleChanged();
-    emit playResXChanged();
-    emit playResYChanged();
-    emit scriptInfoChanged();
+    notifyScriptInfoChanged();
     return count;
 }
 

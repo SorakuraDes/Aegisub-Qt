@@ -7,6 +7,7 @@
 #include "asr_vm.h"
 #include "asr_audio_exporter.h"
 #include "../commit_bridge.h"
+#include "../qt_path.h"
 #include "../viewmodels/audio_vm.h"
 #include "../viewmodels/subtitle_grid_model.h"
 #include "../viewmodels/translation_service.h"
@@ -254,18 +255,20 @@ void AsrViewModel::setCliPreset(int preset) {
 }
 
 void AsrViewModel::setWhisperExePath(const QString &path) {
-    if (settings_.whisperExePath == path)
+    const QString normalized = aegisub_qt::normalizeLocalFilePath(path);
+    if (settings_.whisperExePath == normalized)
         return;
-    settings_.whisperExePath = path;
+    settings_.whisperExePath = normalized;
     persistSettings();
     emit settingsChanged();
     emit readinessChanged();
 }
 
 void AsrViewModel::setWhisperModelPath(const QString &path) {
-    if (settings_.whisperModelPath == path)
+    const QString normalized = aegisub_qt::normalizeLocalFilePath(path);
+    if (settings_.whisperModelPath == normalized)
         return;
-    settings_.whisperModelPath = path;
+    settings_.whisperModelPath = normalized;
     persistSettings();
     emit settingsChanged();
     emit readinessChanged();
@@ -280,18 +283,20 @@ void AsrViewModel::setWhisperExtraArgs(const QString &args) {
 }
 
 void AsrViewModel::setCustomExePath(const QString &path) {
-    if (settings_.customExePath == path)
+    const QString normalized = aegisub_qt::normalizeLocalFilePath(path);
+    if (settings_.customExePath == normalized)
         return;
-    settings_.customExePath = path;
+    settings_.customExePath = normalized;
     persistSettings();
     emit settingsChanged();
     emit readinessChanged();
 }
 
 void AsrViewModel::setCustomModelPath(const QString &path) {
-    if (settings_.customModelPath == path)
+    const QString normalized = aegisub_qt::normalizeLocalFilePath(path);
+    if (settings_.customModelPath == normalized)
         return;
-    settings_.customModelPath = path;
+    settings_.customModelPath = normalized;
     persistSettings();
     emit settingsChanged();
 }
@@ -435,25 +440,25 @@ void AsrViewModel::clearLog() {
 }
 
 void AsrViewModel::setWhisperExeUrl(const QUrl &url) {
-    const QString local = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const QString local = aegisub_qt::normalizeLocalFilePath(url);
     if (!local.isEmpty())
         setWhisperExePath(local);
 }
 
 void AsrViewModel::setWhisperModelUrl(const QUrl &url) {
-    const QString local = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const QString local = aegisub_qt::normalizeLocalFilePath(url);
     if (!local.isEmpty())
         setWhisperModelPath(local);
 }
 
 void AsrViewModel::setCustomExeUrl(const QUrl &url) {
-    const QString local = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const QString local = aegisub_qt::normalizeLocalFilePath(url);
     if (!local.isEmpty())
         setCustomExePath(local);
 }
 
 void AsrViewModel::setCustomModelUrl(const QUrl &url) {
-    const QString local = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const QString local = aegisub_qt::normalizeLocalFilePath(url);
     if (!local.isEmpty())
         setCustomModelPath(local);
 }

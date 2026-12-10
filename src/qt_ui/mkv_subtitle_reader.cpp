@@ -567,6 +567,14 @@ bool ReadMkvSubtitles(agi::fs::path const &filename,
                 ? OPT_GET("Subtitle Format/SRT/Default Style Catalog")->GetString()
                 : std::string{};
             target->LoadDefault(false, catalog);
+            const int playX = target->GetScriptInfoAsInt("PlayResX");
+            const int playY = target->GetScriptInfoAsInt("PlayResY");
+            if (playX > 0 && playY > 0) {
+                if (target->GetScriptInfoAsInt("LayoutResX") <= 0)
+                    target->SetScriptInfo("LayoutResX", std::to_string(playX));
+                if (target->GetScriptInfoAsInt("LayoutResY") <= 0)
+                    target->SetScriptInfo("LayoutResY", std::to_string(playY));
+            }
         }
         parser.AddLine("[Events]");
 

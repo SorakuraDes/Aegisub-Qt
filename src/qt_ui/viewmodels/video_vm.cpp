@@ -499,7 +499,8 @@ void VideoViewModel::clearKeyframesOverride() {
     emit keyframesChanged();
 }
 
-bool VideoViewModel::loadTimecodesFile(const QString &path) {
+bool VideoViewModel::loadTimecodesFile(const QString &rawPath) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty()) {
         setError(QStringLiteral("No timecodes file selected"));
         return false;
@@ -543,7 +544,8 @@ bool VideoViewModel::loadTimecodesFile(const QString &path) {
     return false;
 }
 
-bool VideoViewModel::saveTimecodesFile(const QString &path) {
+bool VideoViewModel::saveTimecodesFile(const QString &rawPath) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty()) {
         setError(QStringLiteral("No timecodes file selected"));
         return false;
@@ -595,7 +597,8 @@ void VideoViewModel::closeTimecodesFile() {
     emit timecodesChanged();
 }
 
-bool VideoViewModel::loadKeyframesFile(const QString &path) {
+bool VideoViewModel::loadKeyframesFile(const QString &rawPath) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty()) {
         setError(QStringLiteral("No keyframes file selected"));
         return false;
@@ -641,7 +644,8 @@ bool VideoViewModel::loadKeyframesFile(const QString &path) {
     return false;
 }
 
-bool VideoViewModel::saveKeyframesFile(const QString &path) {
+bool VideoViewModel::saveKeyframesFile(const QString &rawPath) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty()) {
         setError(QStringLiteral("No keyframes file selected"));
         return false;
@@ -944,7 +948,8 @@ void VideoViewModel::setLastSnapshotPath(const QString &path) {
     emit snapshotChanged();
 }
 
-bool VideoViewModel::saveFrameSnapshotToPath(const QString &kind, const QString &path) {
+bool VideoViewModel::saveFrameSnapshotToPath(const QString &kind, const QString &rawPath) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.trimmed().isEmpty()) {
         setError(QStringLiteral("No snapshot path given"));
         return false;
@@ -1037,9 +1042,13 @@ void VideoViewModel::setAutoSeekToActiveLine(bool enabled) {
 
 bool VideoViewModel::openVideo(const QUrl &url) {
     if (url.isLocalFile())
-        return openLocalPathImpl(url.toLocalFile(), -1, true, true);
+        return openLocalPathImpl(aegisub_qt::normalizeLocalFilePath(url), -1, true, true);
     setError(QStringLiteral("Only local files are supported"));
     return false;
+}
+
+bool VideoViewModel::openVideoPath(const QString &path) {
+    return openLocalPathImpl(path, -1, true, true);
 }
 
 bool VideoViewModel::openLocalPath(const QString &path) {
@@ -1058,8 +1067,9 @@ void VideoViewModel::cancelPendingTrackSelection() {
     pending_track_path_.clear();
 }
 
-bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId,
+bool VideoViewModel::openLocalPathImpl(const QString &rawPath, int trackId,
                                        bool allowTrackPicker, bool allowMismatchPrompt) {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty()) {
         setError(QStringLiteral("No video path given"));
         return false;
@@ -1607,11 +1617,17 @@ void VideoViewModel::playActiveLine() {
     if (!hasVideo() || !line)
         return;
 
-    const int startMs = line->Start;
-    const int endMs = line->End;
+    const bool primed = audio_vm_ && audio_vm_->hasPendingTimingFor(line);
+    const int startMs = std::max(0, primed ? audio_vm_->activeStartMs() : int(line->Start));
+    const int endMs = primed ? audio_vm_->activeEndMs() : int(line->End);
     seekToActiveLine();
-    if (endMs > startMs && endMs > currentTimeMs())
-        startPlayback(std::max(startMs, 0), endMs);
+    if (endMs <= startMs)
+        return;
+    const int last = std::max(0, frameCount() - 1);
+    const int startFrame = std::clamp(bridge_->FrameAtTimeStart(startMs), 0, last);
+    const int endFrame = std::clamp(bridge_->FrameAtTimeEnd(endMs), 0, last);
+    if (endMs > currentTimeMs() || endFrame >= startFrame)
+        startPlayback(startMs, endMs);
 }
 
 void VideoViewModel::startPlayback(int startMs, int endMs) {
@@ -1621,8 +1637,8 @@ void VideoViewModel::startPlayback(int startMs, int endMs) {
     // accumulate on the video side).
     playback_end_ms_ = endMs;
     audio_sync_ = audio_vm_ && audio_vm_->hasAudio() && (endMs < 0
-        ? audio_vm_->playFrom(startMs)
-        : (startMs < audio_vm_->durationMs() && audio_vm_->playRangeMs(startMs, endMs)));
+        ? audio_vm_->playFrom(startMs, false)
+        : (startMs < audio_vm_->durationMs() && audio_vm_->playRangeMs(startMs, endMs, false)));
 
     playing_ = true;
     playback_start_ms_ = startMs;
@@ -1648,6 +1664,10 @@ void VideoViewModel::setAudioViewModel(AudioViewModel *audio) {
             this, &VideoViewModel::onAudioAvailabilityChanged);
     connect(audio_vm_, &AudioViewModel::linePlaybackStarted,
             this, &VideoViewModel::onAudioLinePlaybackStarted);
+    connect(audio_vm_, &AudioViewModel::playbackTimeChanged,
+            this, &VideoViewModel::onAudioPlaybackTimeChanged);
+    connect(audio_vm_, &AudioViewModel::playingChanged,
+            this, &VideoViewModel::onAudioPlayingChanged);
     connect(audio_vm_, &AudioViewModel::activeLineTimingPrimed,
             this, &VideoViewModel::onAudioActiveLinePrimed);
 }
@@ -1661,13 +1681,52 @@ bool VideoViewModel::setScriptResolutionToVideo() {
         return false;
     const int vx = videoWidth();
     const int vy = videoHeight();
+    const int lx = displayWidth() > 0 ? displayWidth() : vx;
+    const int ly = displayHeight() > 0 ? displayHeight() : vy;
     if (file_->GetScriptInfoAsInt("PlayResX") == vx &&
-        file_->GetScriptInfoAsInt("PlayResY") == vy)
+        file_->GetScriptInfoAsInt("PlayResY") == vy &&
+        file_->GetScriptInfoAsInt("LayoutResX") == lx &&
+        file_->GetScriptInfoAsInt("LayoutResY") == ly)
         return true;
     file_->SetScriptInfo("PlayResX", std::to_string(vx));
     file_->SetScriptInfo("PlayResY", std::to_string(vy));
+    file_->SetScriptInfo("LayoutResX", std::to_string(lx));
+    file_->SetScriptInfo("LayoutResY", std::to_string(ly));
     aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
     reloadSubtitlesAndRedraw();
+    return true;
+}
+
+bool VideoViewModel::setLayoutResolutionToVideo() {
+    if (!file_ || !hasVideo() || videoWidth() <= 0 || videoHeight() <= 0)
+        return false;
+    const int lx = displayWidth() > 0 ? displayWidth() : videoWidth();
+    const int ly = displayHeight() > 0 ? displayHeight() : videoHeight();
+    if (file_->GetScriptInfoAsInt("LayoutResX") == lx &&
+        file_->GetScriptInfoAsInt("LayoutResY") == ly)
+        return true;
+    file_->SetScriptInfo("LayoutResX", std::to_string(lx));
+    file_->SetScriptInfo("LayoutResY", std::to_string(ly));
+    aegisub_qt::commit(file_, "set layout resolution from video", AssFile::COMMIT_SCRIPTINFO);
+    reloadSubtitlesAndRedraw();
+    return true;
+}
+
+bool VideoViewModel::setLayoutResolutionToScript() {
+    if (!file_)
+        return false;
+    const int sx = file_->GetScriptInfoAsInt("PlayResX");
+    const int sy = file_->GetScriptInfoAsInt("PlayResY");
+    if (sx <= 0 || sy <= 0)
+        return setLayoutResolutionToVideo();
+    if (file_->GetScriptInfoAsInt("LayoutResX") == sx &&
+        file_->GetScriptInfoAsInt("LayoutResY") == sy)
+        return true;
+    file_->SetScriptInfo("LayoutResX", std::to_string(sx));
+    file_->SetScriptInfo("LayoutResY", std::to_string(sy));
+    aegisub_qt::commit(file_, "set layout resolution", AssFile::COMMIT_SCRIPTINFO);
+    if (hasVideo())
+        reloadSubtitlesAndRedraw();
     return true;
 }
 
@@ -1714,6 +1773,80 @@ void VideoViewModel::handleDocumentReload() {
     reloadSubtitlesAndRedraw();
 }
 
+void VideoViewModel::syncScriptResolution(bool allowPrompt,
+                                          bool *emitMismatch, int *mismatchSx, int *mismatchSy) {
+    if (!file_ || !config::opt || videoWidth() <= 0 || videoHeight() <= 0)
+        return;
+
+    const int sx = file_->GetScriptInfoAsInt("PlayResX");
+    const int sy = file_->GetScriptInfoAsInt("PlayResY");
+    const int lx = file_->GetScriptInfoAsInt("LayoutResX");
+    const int ly = file_->GetScriptInfoAsInt("LayoutResY");
+    const int vx = videoWidth();
+    const int vy = videoHeight();
+    const double video_sar = double(vx) / vy;
+    const double provider_dar = bridge_->ProviderAspectRatio();
+    const double video_dar = provider_dar > 0.0 ? std::clamp(provider_dar, 0.5, 5.0) : video_sar;
+    const int lvx = int(std::lround(vx * std::max(1.0, video_dar / video_sar)));
+    const int lvy = int(std::lround(vy * std::max(1.0, video_sar / video_dar)));
+
+    // Upstream src/dialog_video_properties.cpp: if script resolution is unset,
+    // always populate it from the opened video (including dummy video) and
+    // keep LayoutResX/Y aligned so saved files never trigger "LayoutRes not set".
+    if (sx <= 0 && sy <= 0) {
+        file_->SetScriptInfo("PlayResX", std::to_string(vx));
+        file_->SetScriptInfo("PlayResY", std::to_string(vy));
+        if (lx <= 0) file_->SetScriptInfo("LayoutResX", std::to_string(lvx));
+        if (ly <= 0) file_->SetScriptInfo("LayoutResY", std::to_string(lvy));
+        aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
+        return;
+    }
+    if (sx <= 0 || sy <= 0) {
+        if (sx <= 0) file_->SetScriptInfo("PlayResX", std::to_string(vx));
+        if (sy <= 0) file_->SetScriptInfo("PlayResY", std::to_string(vy));
+        if (lx <= 0) file_->SetScriptInfo("LayoutResX", std::to_string(lvx));
+        if (ly <= 0) file_->SetScriptInfo("LayoutResY", std::to_string(lvy));
+        aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
+        return;
+    }
+
+    // Match upstream ShouldSetVideoProperties(): dummy video does not alter an
+    // existing script resolution or prompt about mismatches.
+    if (dummy_video_ || file_path_.isEmpty())
+        return;
+
+    const int mode = std::clamp<int>(int(OPT_GET("Video/Script Resolution Mismatch")->GetInt()), 0, 3);
+    if (!(sx % vx == 0 && sy % vy == 0)) {
+        const double script_ar = double(sx) / sy;
+        const bool ar_changed = std::abs(script_ar - video_sar) / video_sar > .01;
+        if (mode == 2) {
+            file_->SetScriptInfo("PlayResX", std::to_string(vx));
+            file_->SetScriptInfo("PlayResY", std::to_string(vy));
+            file_->SetScriptInfo("LayoutResX", std::to_string(lvx));
+            file_->SetScriptInfo("LayoutResY", std::to_string(lvy));
+            aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
+        } else if (mode == 3 && (!ar_changed || !allowPrompt) && resample_vm_) {
+            resample_vm_->apply(QString::number(vx), QString::number(vy));
+        } else if ((mode == 1 || (mode == 3 && ar_changed)) && allowPrompt) {
+            if (emitMismatch) *emitMismatch = true;
+            if (mismatchSx) *mismatchSx = sx;
+            if (mismatchSy) *mismatchSy = sy;
+        }
+        return;
+    }
+
+    // Script PlayRes matches (or is an integer multiple of) the video, but
+    // LayoutResX/Y are missing (legacy ASS): under Always Set / Always Resample
+    // populate LayoutRes immediately; under Ask / Never keep the open document
+    // clean and non-blocking until save, when DocumentViewModel::saveToPath()
+    // persists the effective layout resolution unless explicitly cleared.
+    if ((lx <= 0 || ly <= 0) && (mode == 2 || mode == 3)) {
+        if (lx <= 0) file_->SetScriptInfo("LayoutResX", std::to_string(lvx));
+        if (ly <= 0) file_->SetScriptInfo("LayoutResY", std::to_string(lvy));
+        aegisub_qt::commit(file_, "set layout resolution from video", AssFile::COMMIT_SCRIPTINFO);
+    }
+}
+
 void VideoViewModel::onVideoOpened(const QString &name, bool allowMismatchPrompt) {
     video_name_ = name;
     resetError();
@@ -1738,40 +1871,8 @@ void VideoViewModel::onVideoOpened(const QString &name, bool allowMismatchPrompt
     bool check_mismatch = false;
     int mismatch_sx = 0;
     int mismatch_sy = 0;
-    if (file_ && !file_path_.isEmpty() && config::opt &&
-        videoWidth() > 0 && videoHeight() > 0) {
-        const int sx = file_->GetScriptInfoAsInt("PlayResX");
-        const int sy = file_->GetScriptInfoAsInt("PlayResY");
-        const int vx = videoWidth();
-        const int vy = videoHeight();
-        if (sx <= 0 && sy <= 0) {
-            if (OPT_GET("Subtitle/Default Resolution/Auto")->GetBool()) {
-                file_->SetScriptInfo("PlayResX", std::to_string(vx));
-                file_->SetScriptInfo("PlayResY", std::to_string(vy));
-                aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
-            }
-        } else if ((sx <= 0 || sy <= 0) && OPT_GET("Subtitle/Default Resolution/Auto")->GetBool()) {
-            if (sx <= 0) file_->SetScriptInfo("PlayResX", std::to_string(vx));
-            if (sy <= 0) file_->SetScriptInfo("PlayResY", std::to_string(vy));
-            aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
-        } else if (sx > 0 && sy > 0 && !(sx % vx == 0 && sy % vy == 0)) {
-            const int mode = std::clamp<int>(int(OPT_GET("Video/Script Resolution Mismatch")->GetInt()), 0, 3);
-            const double sar = double(sx) / sy;
-            const double var = double(vx) / vy;
-            const bool ar_changed = std::abs(sar - var) / var > .01;
-            if (mode == 2) {
-                file_->SetScriptInfo("PlayResX", std::to_string(vx));
-                file_->SetScriptInfo("PlayResY", std::to_string(vy));
-                aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
-            } else if (mode == 3 && (!ar_changed || !allowMismatchPrompt) && resample_vm_) {
-                resample_vm_->apply(QString::number(vx), QString::number(vy));
-            } else if ((mode == 1 || (mode == 3 && ar_changed)) && allowMismatchPrompt) {
-                check_mismatch = true;
-                mismatch_sx = sx;
-                mismatch_sy = sy;
-            }
-        }
-    }
+    syncScriptResolution(allowMismatchPrompt,
+                         &check_mismatch, &mismatch_sx, &mismatch_sy);
     subtitle_reload_timer_.stop();
     visual_reload_pending_ = false;
     loadSubtitleTrack();
@@ -1992,6 +2093,64 @@ void VideoViewModel::onAudioLinePlaybackStarted() {
     // of letting the two fight over it.
     if (playing_)
         stopPlayback();
+}
+
+void VideoViewModel::onAudioPlaybackTimeChanged() {
+    if (!hasVideo() || playing_ || !audio_vm_ || !audio_vm_->isPlaying() ||
+        !audio_vm_->syncsVideoOnPlayback())
+        return;
+
+    const int last = frameCount() - 1;
+    if (last < 0)
+        return;
+
+    const int target_ms = audio_vm_->playbackTimeMs();
+    const int start_ms = audio_vm_->playbackStartMs();
+    const int end_ms = audio_vm_->playbackEndMs();
+    int frame = 0;
+    if (audio_vm_->isPlayingSelection() && end_ms > start_ms && target_ms >= end_ms) {
+        frame = std::clamp(bridge_->FrameAtTimeEnd(end_ms), 0, last);
+    } else if (audio_vm_->isPlayingSelection() && target_ms <= start_ms) {
+        frame = std::clamp(bridge_->FrameAtTimeStart(start_ms), 0, last);
+    } else {
+        frame = std::clamp(bridge_->FrameAtTime(target_ms), 0, last);
+        if (audio_vm_->isPlayingSelection() && end_ms > start_ms) {
+            const int min_frame = std::clamp(bridge_->FrameAtTimeStart(start_ms), 0, last);
+            const int max_frame = std::clamp(bridge_->FrameAtTimeEnd(end_ms), 0, last);
+            if (min_frame <= max_frame)
+                frame = std::clamp(frame, min_frame, max_frame);
+        }
+    }
+
+    if (frame != current_frame_)
+        setCurrentFrame(frame, true);
+}
+
+void VideoViewModel::onAudioPlayingChanged() {
+    if (!hasVideo() || playing_ || !audio_vm_ || !audio_vm_->syncsVideoOnPlayback())
+        return;
+
+    const int last = frameCount() - 1;
+    if (last < 0)
+        return;
+
+    if (audio_vm_->isPlaying()) {
+        const int start_ms = audio_vm_->playbackStartMs();
+        const int frame = audio_vm_->isPlayingSelection()
+            ? std::clamp(bridge_->FrameAtTimeStart(start_ms), 0, last)
+            : std::clamp(bridge_->FrameAtTime(start_ms), 0, last);
+        if (frame != current_frame_)
+            setCurrentFrame(frame, true);
+        return;
+    }
+
+    const int end_ms = audio_vm_->playbackEndMs();
+    const int target_ms = audio_vm_->playbackTimeMs();
+    const int frame = (audio_vm_->isPlayingSelection() && audio_vm_->playbackFinishedNaturally() && end_ms > 0)
+        ? std::clamp(bridge_->FrameAtTimeEnd(end_ms), 0, last)
+        : std::clamp(bridge_->FrameAtTime(target_ms), 0, last);
+    if (frame != current_frame_)
+        setCurrentFrame(frame, true);
 }
 
 void VideoViewModel::onAudioActiveLinePrimed() {

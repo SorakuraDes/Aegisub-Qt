@@ -342,6 +342,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage37_integration_test.cpp',
         'stage40_integration_test.cpp',
         'stage41_integration_test.cpp',
+        'stage42_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -554,6 +555,12 @@ test('qt-stage40-sync-and-zh-tw', stage15_integration_test,
 
 test('qt-stage41-ai-auto-timing', stage15_integration_test,
     args: ['--stage41'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage42-parity', stage15_integration_test,
+    args: ['--stage42'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

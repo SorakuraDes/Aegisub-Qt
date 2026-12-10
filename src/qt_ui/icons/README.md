@@ -29,6 +29,9 @@ upstream commit for the custom integrated window title bar controls:
 Stage 37 adds 2 unmodified Material Symbols Outlined 24 px icons from the same
 upstream commit: `lyrics.svg` (Kanji Timer, completing 28/28 on the main toolbar)
 and `autorenew.svg` (Audio Auto Commit toggle in the audio transport bar).
+Stage 42 adds 2 unmodified Material Symbols Outlined 24 px icons from the same
+upstream commit: `link.svg` (Audio vertical zoom / volume link toggle) and
+`volume_up.svg` (Audio volume slider header icon).
 
 `aegisub_app_icon.svg` (and the multi-resolution PNG-compressed
 `aegisub_qt.ico` generated from it for the `aegisub-qt.exe` PE icon resource)

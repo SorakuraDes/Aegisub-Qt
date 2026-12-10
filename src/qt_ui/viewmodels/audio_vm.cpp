@@ -22,6 +22,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -61,6 +62,18 @@ QString describeTrack(const std::vector<aegisub_qt::MediaTrackInfo> &tracks, int
     return QString();
 }
 
+/// Cubic scale used by original Aegisub (src/audio_box.cpp):
+/// slider position 50 -> 1.0, 100 -> 8.0, 1 -> 0.000008.
+double sliderToCubicScale(int position) {
+    const int clamped = std::clamp(position, 1, 100);
+    return std::pow(double(clamped) / 50.0, 3.0);
+}
+
+int cubicScaleToSlider(double gain) {
+    const double clamped = std::clamp(gain, 0.0, 8.0);
+    return std::clamp(int(std::lround(50.0 * std::cbrt(clamped))), 0, 100);
+}
+
 } // namespace
 
 AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
@@ -75,6 +88,13 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
         auto_commit_ = OPT_GET("Audio/Auto/Commit")->GetBool();
         next_line_on_commit_ = OPT_GET("Audio/Next Line on Commit")->GetBool();
         snap_to_keyframes_ = OPT_GET("Audio/Snap/Enable")->GetBool();
+        vertical_zoom_ = std::clamp<int>(int(OPT_GET("Audio/Zoom/Vertical")->GetInt()), 0, 100);
+        link_vertical_zoom_ = OPT_GET("Audio/Link")->GetBool();
+        volume_percent_ = link_vertical_zoom_
+            ? vertical_zoom_
+            : std::clamp<int>(int(OPT_GET("Audio/Volume")->GetInt()), 0, 100);
+        volume_ = sliderToCubicScale(volume_percent_);
+        bridge_.SetVolume(volume_);
         follow_option_ = OPT_SUB("Audio/Lock Scroll on Cursor", [this] {
             setFollowPlayhead(OPT_GET("Audio/Lock Scroll on Cursor")->GetBool());
         });
@@ -86,6 +106,15 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
         });
         snap_option_ = OPT_SUB("Audio/Snap/Enable", [this] {
             setSnapToKeyframes(OPT_GET("Audio/Snap/Enable")->GetBool());
+        });
+        vertical_zoom_option_ = OPT_SUB("Audio/Zoom/Vertical", [this] {
+            setVerticalZoom(int(OPT_GET("Audio/Zoom/Vertical")->GetInt()));
+        });
+        volume_option_ = OPT_SUB("Audio/Volume", [this] {
+            setVolumePercent(int(OPT_GET("Audio/Volume")->GetInt()));
+        });
+        link_option_ = OPT_SUB("Audio/Link", [this] {
+            setLinkVerticalZoom(OPT_GET("Audio/Link")->GetBool());
         });
         refreshRenderOptions();
         static const char *render_options[] = {
@@ -163,6 +192,10 @@ std::vector<AudioViewModel::InactiveLineRange> AudioViewModel::inactiveLineRange
             return;
         const int start_ms = std::max(0, int(line->Start));
         const int end_ms = std::max(start_ms, int(line->End));
+        // Untimed lines (0:00:00.00 -> 0:00:00.00) have no meaningful span to
+        // mark on the timeline; skip them so they don't pile up at x = 0.
+        if (start_ms == 0 && end_ms == 0)
+            return;
         if (filter_view && (end_ms < view_start_ms || start_ms > view_end_ms))
             return;
         ranges.push_back({start_ms, end_ms});
@@ -217,7 +250,7 @@ bool AudioViewModel::saveSelectionClip(const QUrl &url) {
         end = std::max(end, int(line->End));
     }
     try {
-        bridge_.SaveClip(aegisub_qt::ToNativePath(url.toLocalFile()), start, end);
+        bridge_.SaveClip(aegisub_qt::ToNativePath(aegisub_qt::normalizeLocalFilePath(url)), start, end);
         return true;
     }
     catch (const agi::Exception &e) {
@@ -347,23 +380,82 @@ int AudioViewModel::nearestKeyframeMs(int targetMs, int toleranceMs) const {
     return best_distance <= toleranceMs ? best : -1;
 }
 
-void AudioViewModel::setVolume(double volume) {
-    const double clamped = std::clamp(volume, 0.0, 1.0);
-    if (volume_ == clamped)
-        return;
-    volume_ = clamped;
+double AudioViewModel::amplitudeScale() const {
+    return sliderToCubicScale(vertical_zoom_);
+}
+
+void AudioViewModel::applyVolumePercent(int value) {
+    const int clamped = std::clamp(value, 0, 100);
+    const double gain = sliderToCubicScale(clamped);
+    const bool changed = (volume_percent_ != clamped) || !qFuzzyCompare(volume_ + 1.0, gain + 1.0);
+    volume_percent_ = clamped;
+    volume_ = gain;
     const bool was_silent = bridge_.UsingSilentFallback();
     bridge_.SetVolume(volume_);
     if (!was_silent && bridge_.UsingSilentFallback()) {
-        stopPlayback();
+        stopPlayback(false);
         emit playerStatusChanged();
     }
-    emit volumeChanged();
+    if (changed)
+        emit volumeChanged();
+}
+
+void AudioViewModel::setVolume(double volume) {
+    setVolumePercent(cubicScaleToSlider(volume));
+}
+
+void AudioViewModel::setVolumePercent(int value) {
+    const int clamped = std::clamp(value, 0, 100);
+    if (config::opt && OPT_GET("Audio/Volume")->GetInt() != clamped) {
+        OPT_SET("Audio/Volume")->SetInt(clamped);
+        aegisub_qt::FlushOptions();
+        return;
+    }
+    applyVolumePercent(clamped);
+}
+
+void AudioViewModel::setVerticalZoom(int value) {
+    const int clamped = std::clamp(value, 0, 100);
+    if (config::opt && OPT_GET("Audio/Zoom/Vertical")->GetInt() != clamped) {
+        OPT_SET("Audio/Zoom/Vertical")->SetInt(clamped);
+        if (link_vertical_zoom_ && OPT_GET("Audio/Volume")->GetInt() != clamped)
+            OPT_SET("Audio/Volume")->SetInt(clamped);
+        aegisub_qt::FlushOptions();
+        return;
+    }
+    const bool zoom_changed = (vertical_zoom_ != clamped);
+    vertical_zoom_ = clamped;
+    if (link_vertical_zoom_) {
+        if (config::opt && OPT_GET("Audio/Volume")->GetInt() != clamped)
+            OPT_SET("Audio/Volume")->SetInt(clamped);
+        applyVolumePercent(clamped);
+    }
+    if (zoom_changed)
+        emit verticalZoomChanged();
+}
+
+void AudioViewModel::setLinkVerticalZoom(bool linked) {
+    if (config::opt && OPT_GET("Audio/Link")->GetBool() != linked) {
+        OPT_SET("Audio/Link")->SetBool(linked);
+        if (linked && OPT_GET("Audio/Volume")->GetInt() != vertical_zoom_)
+            OPT_SET("Audio/Volume")->SetInt(vertical_zoom_);
+        aegisub_qt::FlushOptions();
+        return;
+    }
+    if (link_vertical_zoom_ == linked)
+        return;
+    link_vertical_zoom_ = linked;
+    if (link_vertical_zoom_) {
+        if (config::opt && OPT_GET("Audio/Volume")->GetInt() != vertical_zoom_)
+            OPT_SET("Audio/Volume")->SetInt(vertical_zoom_);
+        applyVolumePercent(vertical_zoom_);
+    }
+    emit linkVerticalZoomChanged();
 }
 
 bool AudioViewModel::openAudio(const QUrl &url) {
     if (url.isLocalFile())
-        return openLocalPathImpl(url.toLocalFile(), -1, true, false);
+        return openLocalPathImpl(aegisub_qt::normalizeLocalFilePath(url), -1, true, false);
     setError(QStringLiteral("Only local files are supported"));
     return false;
 }
@@ -396,8 +488,9 @@ bool AudioViewModel::openLocalPathWithTrack(const QString &path, int trackId) {
         setError(QStringLiteral("No audio track selected"));
         return false;
     }
-    const bool fromVideo = pending_track_from_video_ && pending_track_path_ == path;
-    return openLocalPathImpl(path, trackId, false, false, fromVideo);
+    const QString localPath = aegisub_qt::normalizeLocalFilePath(path);
+    const bool fromVideo = pending_track_from_video_ && pending_track_path_ == localPath;
+    return openLocalPathImpl(localPath, trackId, false, false, fromVideo);
 }
 
 bool AudioViewModel::openAudioTrackPicker() {
@@ -427,16 +520,17 @@ void AudioViewModel::cancelPendingTrackSelection() {
 
 bool AudioViewModel::openLocalPathImpl(const QString &path, int trackId, bool interactive,
                                        bool quiet, bool fromVideo) {
-    if (path.isEmpty()) {
+    const QString localPath = aegisub_qt::normalizeLocalFilePath(path);
+    if (localPath.isEmpty()) {
         if (!quiet)
             setError(QStringLiteral("No audio path given"));
         return false;
     }
 
-    const QFileInfo info(path);
+    const QFileInfo info(localPath);
     if (!info.isFile()) {
         if (!quiet)
-            setError(QStringLiteral("Audio file not found: ") + path);
+            setError(QStringLiteral("Audio file not found: ") + localPath);
         return false;
     }
 
@@ -584,6 +678,8 @@ void AudioViewModel::playSelection() {
 
     playing_ = true;
     playing_selection_ = true;
+    sync_video_playback_ = true;
+    playback_finished_naturally_ = false;
     playback_start_ms_ = start_ms;
     playback_end_ms_ = end_ms;
     playback_time_ms_ = start_ms;
@@ -600,14 +696,14 @@ void AudioViewModel::playSelectionBefore() {
     if (!hasAudio())
         return;
     refreshActiveTimes();
-    playRangeMs(active_start_ms_ - 500, active_start_ms_);
+    playRangeMs(active_start_ms_ - 500, active_start_ms_, true);
 }
 
 void AudioViewModel::playSelectionAfter() {
     if (!hasAudio())
         return;
     refreshActiveTimes();
-    playRangeMs(active_end_ms_, active_end_ms_ + 500);
+    playRangeMs(active_end_ms_, active_end_ms_ + 500, true);
 }
 
 void AudioViewModel::playSelectionBegin() {
@@ -615,7 +711,7 @@ void AudioViewModel::playSelectionBegin() {
         return;
     refreshActiveTimes();
     const int length = std::max(0, active_end_ms_ - active_start_ms_);
-    playRangeMs(active_start_ms_, active_start_ms_ + std::min(500, length));
+    playRangeMs(active_start_ms_, active_start_ms_ + std::min(500, length), true);
 }
 
 void AudioViewModel::playSelectionEnd() {
@@ -623,7 +719,7 @@ void AudioViewModel::playSelectionEnd() {
         return;
     refreshActiveTimes();
     const int length = std::max(0, active_end_ms_ - active_start_ms_);
-    playRangeMs(active_end_ms_ - std::min(500, length), active_end_ms_);
+    playRangeMs(active_end_ms_ - std::min(500, length), active_end_ms_, true);
 }
 
 void AudioViewModel::playToEndOfSelection() {
@@ -633,7 +729,7 @@ void AudioViewModel::playToEndOfSelection() {
     // This is an independent playback (like Play Line): let the video view
     // model pause its own transport instead of both using the audio device.
     emit linePlaybackStarted();
-    playFrom(active_start_ms_);
+    playFrom(active_start_ms_, true);
 }
 
 bool AudioViewModel::hasPendingTimingFor(const AssDialogue *line) const {
@@ -758,12 +854,12 @@ void AudioViewModel::adjustActiveTiming(int target, int delta_ms, bool shift_fol
     refreshActiveTimes();
 }
 
-bool AudioViewModel::playRangeMs(int start_ms, int end_ms) {
+bool AudioViewModel::playRangeMs(int start_ms, int end_ms, bool sync_video) {
     if (!hasAudio())
         return false;
 
     stopPlayback();
-    // Karaoke syllable audition is an independent playback just like Play Line:
+    // Auditioning a range is an independent playback just like Play Line:
     // pause the video transport instead of letting both fight over the device.
     emit linePlaybackStarted();
 
@@ -785,6 +881,8 @@ bool AudioViewModel::playRangeMs(int start_ms, int end_ms) {
 
     playing_ = true;
     playing_selection_ = true;
+    sync_video_playback_ = sync_video;
+    playback_finished_naturally_ = false;
     playback_start_ms_ = start;
     playback_end_ms_ = end;
     playback_time_ms_ = start;
@@ -798,7 +896,7 @@ bool AudioViewModel::playRangeMs(int start_ms, int end_ms) {
     return true;
 }
 
-bool AudioViewModel::playFrom(int start_ms) {
+bool AudioViewModel::playFrom(int start_ms, bool sync_video) {
     if (!hasAudio())
         return false;
 
@@ -823,6 +921,8 @@ bool AudioViewModel::playFrom(int start_ms) {
 
     playing_ = true;
     playing_selection_ = false;
+    sync_video_playback_ = sync_video;
+    playback_finished_naturally_ = false;
     playback_start_ms_ = start;
     playback_end_ms_ = duration;
     playback_time_ms_ = start;
@@ -1117,17 +1217,29 @@ bool AudioViewModel::advanceViewForPlayhead() {
     return view_start_ms_ != previous_start;
 }
 
-void AudioViewModel::stopPlayback() {
+void AudioViewModel::stopPlayback(bool capture_position) {
+    const bool was_playing = playing_;
+    const bool was_selection = playing_selection_;
+    if (was_playing && capture_position && !playback_finished_naturally_ && hasAudio()) {
+        const int pos = std::clamp(sampleToMs(bridge_.CurrentSample()),
+                                   playback_start_ms_, playback_end_ms_);
+        playback_time_ms_ = pos;
+    }
+
     bridge_.Stop();
     playback_timer_.stop();
 
-    const bool was_selection = playing_selection_;
-    playing_selection_ = false;
-
-    if (playing_) {
+    if (was_playing) {
         playing_ = false;
+        // Keep playing_selection_, sync_video_playback_ and
+        // playback_finished_naturally_ visible during playingChanged() so
+        // VideoViewModel can snap to the final/stopped frame cleanly.
         emit playingChanged();
     }
+
+    playing_selection_ = false;
+    sync_video_playback_ = false;
+    playback_finished_naturally_ = false;
 
     // Play Line parks the playhead at the line start for the next attempt;
     // full-stream playback (video sync) just stops where it is.
@@ -1147,7 +1259,7 @@ void AudioViewModel::onPlaybackTick() {
         : std::clamp(sampleToMs(bridge_.CurrentSample()), playback_start_ms_, playback_end_ms_);
     const bool device_failed = !was_silent && bridge_.UsingSilentFallback();
     if (device_failed) {
-        stopPlayback();
+        stopPlayback(false);
         emit playerStatusChanged();
         return;
     }
@@ -1159,8 +1271,10 @@ void AudioViewModel::onPlaybackTick() {
         emit playbackTimeChanged();
     }
 
-    if (finished)
-        stopPlayback();
+    if (finished) {
+        playback_finished_naturally_ = true;
+        stopPlayback(false);
+    }
 }
 
 void AudioViewModel::onFileCommitted(int, const AssDialogue *single_line) {

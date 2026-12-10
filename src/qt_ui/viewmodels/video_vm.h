@@ -237,6 +237,8 @@ public:
     void setAudioViewModel(AudioViewModel *audio);
     void setResampleViewModel(ResampleViewModel *resample);
     Q_INVOKABLE bool setScriptResolutionToVideo();
+    Q_INVOKABLE bool setLayoutResolutionToVideo();
+    Q_INVOKABLE bool setLayoutResolutionToScript();
     Q_INVOKABLE bool resampleScriptToVideo(int arMode = 0);
     Q_INVOKABLE int lastResolutionMismatchChoice() const;
     Q_INVOKABLE void setLastResolutionMismatchChoice(int choice);
@@ -253,6 +255,9 @@ public:
     /// `trackSelectionRequired` signal asks QML to show the Qt track picker, and
     /// the chosen track comes back through openLocalPathWithTrack().
     Q_INVOKABLE bool openVideo(const QUrl &url);
+    /// Interactive path opener (Recent Videos / confirmed linked media): allows
+    /// multi-track selection and resolution/LayoutRes mismatch prompts.
+    Q_INVOKABLE bool openVideoPath(const QString &path);
     /// Open a video file by local path (ffms2 formats), auto-selecting the
     /// first video track (command line / tests; never shows a picker).
     Q_INVOKABLE bool openLocalPath(const QString &path);
@@ -343,6 +348,8 @@ private:
     bool openDummyParams(int width, int height, QString fps, int length,
                          int red, int green, int blue, bool pattern, bool persist);
     void onVideoOpened(const QString &name, bool allowMismatchPrompt = false);
+    void syncScriptResolution(bool allowPrompt,
+                              bool *emitMismatch, int *mismatchSx, int *mismatchSy);
     void rebuildKeyframes();
     void rebuildKeyframeData();
     void updateCurrentFrameIsKeyframe();
@@ -367,6 +374,10 @@ private:
     void onAudioAvailabilityChanged();
     /// "Play Line" started: pause the video instead of fighting for the device.
     void onAudioLinePlaybackStarted();
+    /// Audio playhead advanced during Play Line / selection playback: keep video in sync.
+    void onAudioPlaybackTimeChanged();
+    /// Audio Play Line started or stopped: land on exact start / end / stop frame.
+    void onAudioPlayingChanged();
     /// AudioViewModel primed/reset timing on an untimed line after advancing.
     void onAudioActiveLinePrimed();
     void scheduleSubtitleReload();

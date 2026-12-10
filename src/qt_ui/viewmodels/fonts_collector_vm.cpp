@@ -5,6 +5,7 @@
 #include "fonts_collector_vm.h"
 #include "document_vm.h"
 #include "../fonts_collector_bridge.h"
+#include "../qt_path.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -48,7 +49,7 @@ void FontsCollectorViewModel::setDestination(const QString &destination) {
 }
 
 QString FontsCollectorViewModel::resolve(const QString &path) const {
-    auto input = QDir::fromNativeSeparators(path.trimmed());
+    auto input = QDir::fromNativeSeparators(aegisub_qt::normalizeLocalFilePath(path.trimmed()));
     if (input.isEmpty()) return {};
     const auto token = input.section(QLatin1Char('/'), 0, 0);
     if (token == QLatin1String("?script") || token == QLatin1String("?user") || token == QLatin1String("?data")) {
@@ -75,7 +76,7 @@ QUrl FontsCollectorViewModel::browseFolder() const {
 }
 
 void FontsCollectorViewModel::selectDestination(const QUrl &url) {
-    if (url.isLocalFile()) setDestination(url.toLocalFile());
+    if (url.isLocalFile()) setDestination(aegisub_qt::normalizeLocalFilePath(url));
 }
 
 void FontsCollectorViewModel::copyLog() const { QGuiApplication::clipboard()->setText(log_); }

@@ -518,7 +518,9 @@ int64_t AudioBridge::CurrentSample() const {
 int64_t AudioBridge::EndSample() const { return impl_->fallback_end; }
 
 void AudioBridge::SetVolume(double volume) {
-    impl_->volume = std::clamp(volume, 0.0, 1.0);
+    // Original Aegisub's volume slider uses pow(mid(1, pos, 100) / 50.0, 3),
+    // which spans [0.000008, 8.0] with unity gain at pos = 50.
+    impl_->volume = std::clamp(volume, 0.0, 8.0);
     if (impl_->player)
         impl_->UsePlayer("set volume", [&](auto &player) { player.SetVolume(impl_->volume); });
 }

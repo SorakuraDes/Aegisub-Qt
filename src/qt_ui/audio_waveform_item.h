@@ -76,9 +76,12 @@ private:
     void updatePolish() override;
     void refreshPeaks();
     void refreshSpectrum();
+    void rebuildSpectrumImage();
     void recolorSpectrum();
     QVariantMap colors_;
     QImage spectrum_;
+    std::vector<float> spectrum_rows_;
+    int spectrum_columns_ = 0;
     qint64 spectrum_start_ = -1;
     qint64 spectrum_end_ = -1;
     qint64 spectrum_decoded_ = -1;

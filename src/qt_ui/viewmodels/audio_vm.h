@@ -54,6 +54,11 @@ class AudioViewModel final : public QObject {
     Q_PROPERTY(int activeStartMs READ activeStartMs NOTIFY activeTimesChanged)
     Q_PROPERTY(int activeEndMs READ activeEndMs NOTIFY activeTimesChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(int volumePercent READ volumePercent WRITE setVolumePercent NOTIFY volumeChanged)
+    Q_PROPERTY(int verticalZoom READ verticalZoom WRITE setVerticalZoom NOTIFY verticalZoomChanged)
+    Q_PROPERTY(double amplitudeScale READ amplitudeScale NOTIFY verticalZoomChanged)
+    Q_PROPERTY(bool linkVerticalZoom READ linkVerticalZoom WRITE setLinkVerticalZoom
+                   NOTIFY linkVerticalZoomChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     /// "XAudio2" or the reason the wall-clock silent fallback is active.
     Q_PROPERTY(QString playerStatus READ playerStatus NOTIFY playerStatusChanged)
@@ -113,6 +118,16 @@ public:
     int activeEndMs() const;
     double volume() const;
     void setVolume(double volume);
+    int volumePercent() const { return volume_percent_; }
+    void setVolumePercent(int value);
+    int verticalZoom() const { return vertical_zoom_; }
+    void setVerticalZoom(int value);
+    double amplitudeScale() const;
+    bool linkVerticalZoom() const { return link_vertical_zoom_; }
+    void setLinkVerticalZoom(bool linked);
+    bool isPlayingSelection() const { return playing_selection_; }
+    bool syncsVideoOnPlayback() const { return sync_video_playback_; }
+    bool playbackFinishedNaturally() const { return playback_finished_naturally_; }
     QString lastError() const;
     QString playerStatus() const;
     QString trackLabel() const;
@@ -190,14 +205,15 @@ public:
     /// `delta_ms` (the original timing controller steps 10 ms per command) in
     /// one COMMIT_DIAG_TIME undo step.
     Q_INVOKABLE void adjustActiveTiming(int target, int delta_ms, bool shift_following = false);
-    /// Play exactly [start_ms, end_ms). Used by karaoke syllable audition:
-    /// the range is clamped to the audio and an empty range leaves the player
-    /// stopped instead of starting a bogus one-millisecond selection.
-    Q_INVOKABLE bool playRangeMs(int start_ms, int end_ms);
+    /// Play exactly [start_ms, end_ms). Used by karaoke syllable audition and
+    /// video/audio sync: the range is clamped to the audio and an empty range
+    /// leaves the player stopped instead of starting a bogus one-millisecond
+    /// selection.
+    Q_INVOKABLE bool playRangeMs(int start_ms, int end_ms, bool sync_video = false);
     /// Play from `start_ms` to the end of the audio stream. Used by the video
     /// transport so the audio clock drives the video frames. Returns false (and
     /// leaves the player stopped) when playback could not be started.
-    Q_INVOKABLE bool playFrom(int start_ms);
+    Q_INVOKABLE bool playFrom(int start_ms, bool sync_video = false);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void zoomBy(double factor);
     Q_INVOKABLE void scrollByMs(int delta_ms);
@@ -253,6 +269,8 @@ signals:
     /// grid's activeRowChanged fired while the line was still untimed (0 -> 0).
     void activeLineTimingPrimed();
     void volumeChanged();
+    void verticalZoomChanged();
+    void linkVerticalZoomChanged();
     void lastErrorChanged();
     void playerStatusChanged();
     void snapToKeyframesChanged();
@@ -275,7 +293,8 @@ private:
     void refreshRenderOptions();
     void setError(const QString &message);
     void resetError();
-    void stopPlayback();
+    void applyVolumePercent(int value);
+    void stopPlayback(bool capture_position = true);
     void onPlaybackTick();
     void onFileCommitted(int type, const AssDialogue *single_line);
     void onRestored();
@@ -313,9 +332,16 @@ private:
     int auto_commit_id_ = -1;
     AssDialogue *pending_line_ = nullptr;
     bool playing_ = false;
-    /// True while playSelection() runs (Play Line), false for playFrom().
+    /// True while playSelection() or playRangeMs() runs, false for playFrom().
     bool playing_selection_ = false;
+    /// True while audio playback should drive VideoViewModel's displayed frame.
+    bool sync_video_playback_ = false;
+    /// True when playback reached playback_end_ms_ naturally (not manual stop).
+    bool playback_finished_naturally_ = false;
     double volume_ = 1.0;
+    int volume_percent_ = 50;
+    int vertical_zoom_ = 50;
+    bool link_vertical_zoom_ = true;
     int line_thickness_ = 2;
     int drag_sensitivity_px_ = 8;
     bool drag_moves_end_ = true;
@@ -338,4 +364,7 @@ private:
     agi::signal::Connection auto_commit_option_;
     agi::signal::Connection next_line_on_commit_option_;
     agi::signal::Connection snap_option_;
+    agi::signal::Connection vertical_zoom_option_;
+    agi::signal::Connection volume_option_;
+    agi::signal::Connection link_option_;
 };

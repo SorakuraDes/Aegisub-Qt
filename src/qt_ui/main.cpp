@@ -174,6 +174,7 @@ int runStage36BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage37IntegrationTest(QQmlApplicationEngine &engine);
 int runStage40IntegrationTest(QQmlApplicationEngine &engine);
 int runStage41IntegrationTest(QQmlApplicationEngine &engine);
+int runStage42IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -230,6 +231,7 @@ int main(int argc, char *argv[]) {
     bool stage37Test = false;
     bool stage40Test = false;
     bool stage41Test = false;
+    bool stage42Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -280,6 +282,7 @@ int main(int argc, char *argv[]) {
         stage37Test |= QByteArray(argv[i]) == "--stage37";
         stage40Test |= QByteArray(argv[i]) == "--stage40";
         stage41Test |= QByteArray(argv[i]) == "--stage41";
+        stage42Test |= QByteArray(argv[i]) == "--stage42";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -426,6 +429,24 @@ int main(int argc, char *argv[]) {
 
     // New/Open does not go through AssFile::Commit, so the style index has to
     // be told about a fresh document explicitly.
+    documentVM.setVideoResolutionProvider([&videoVM]() -> QSize {
+        if (!videoVM.hasVideo())
+            return {};
+        return QSize(videoVM.videoWidth(), videoVM.videoHeight());
+    });
+    documentVM.setVideoDisplayResolutionProvider([&videoVM]() -> QSize {
+        if (!videoVM.hasVideo())
+            return {};
+        const int w = videoVM.displayWidth() > 0 ? videoVM.displayWidth() : videoVM.videoWidth();
+        const int h = videoVM.displayHeight() > 0 ? videoVM.displayHeight() : videoVM.videoHeight();
+        return QSize(w, h);
+    });
+    QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
+                     &propertiesVM, &PropertiesViewModel::handleDocumentReload);
+    QObject::connect(&documentVM, &DocumentViewModel::scriptInfoUpdated,
+                     &propertiesVM, &PropertiesViewModel::handleDocumentReload);
+    QObject::connect(&propertiesVM, &PropertiesViewModel::layoutResExplicitlyClearedChanged,
+                     &documentVM, &DocumentViewModel::setLayoutResExplicitlyCleared);
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &stylesVM, &StylesViewModel::handleDocumentReload);
     // The video preview caches a libass track, so it needs the same treatment.
@@ -654,6 +675,7 @@ int main(int argc, char *argv[]) {
     if (stage37Test) return runStage37IntegrationTest(engine);
     if (stage40Test) return runStage40IntegrationTest(engine);
     if (stage41Test) return runStage41IntegrationTest(engine);
+    if (stage42Test) return runStage42IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

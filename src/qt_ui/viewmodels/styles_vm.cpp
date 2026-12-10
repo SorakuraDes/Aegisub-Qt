@@ -435,7 +435,7 @@ bool StylesViewModel::prepareImport(const QUrl &url) {
     imported_.clear();
     emit importChanged();
     try {
-        const auto path = aegisub_qt::ToNativePath(url.toLocalFile());
+        const auto path = aegisub_qt::ToNativePath(aegisub_qt::normalizeLocalFilePath(url));
         const AssSubtitleFormat ass;
         const SRTSubtitleFormat srt;
         const SubtitleFormat *format = &ass;

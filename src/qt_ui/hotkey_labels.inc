@@ -27,6 +27,7 @@ HOTKEY_LABEL("audio/open", "Open Audio File", "打开音频文件", "打開音�
 HOTKEY_LABEL("audio/open/video", "Open Audio from Video", "从视频中打开音频", "從視訊中打開音訊")
 HOTKEY_LABEL("audio/opt/autocommit", "Automatically commit all changes", "自动提交所有更改", "自動提交所有更改")
 HOTKEY_LABEL("audio/opt/autonext", "Auto go to next line on commit", "提交后自动转至下一行", "提交後自動轉至下一行")
+HOTKEY_LABEL("audio/opt/vertical_link", "Link vertical zoom and volume sliders", "联动垂直缩放与音量滑块", "聯動垂直縮放與音量滑塊")
 HOTKEY_LABEL("audio/play/line", "Play current line", "播放当前行", "播放當前行")
 HOTKEY_LABEL("audio/play/selection", "Play audio selection", "播放选择部分音频", "播放選擇部分音訊")
 HOTKEY_LABEL("audio/play/selection/after", "Play 500 ms after selection", "播放所选部分之后 500 毫秒", "播放所選部分之後 500 毫秒")

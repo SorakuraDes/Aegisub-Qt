@@ -95,6 +95,12 @@ void UndoManager::markSaved() {
     emit isModifiedChanged();
 }
 
+void UndoManager::refreshCurrentSnapshot() {
+    if (!file_ || pos_ < 0 || pos_ >= int(entries_.size()))
+        return;
+    entries_[size_t(pos_)].file = makeSnapshot();
+}
+
 void UndoManager::onPushState(const std::string &description, int *commit_id, const AssDialogue *singleLine) {
     if (!file_)
         return;

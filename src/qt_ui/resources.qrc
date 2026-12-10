@@ -81,6 +81,7 @@
     <file>icons/font_download.svg</file>
     <file>icons/graphic_eq.svg</file>
     <file>icons/last_page.svg</file>
+    <file>icons/link.svg</file>
     <file>icons/lyrics.svg</file>
     <file>icons/minimize.svg</file>
     <file>icons/movie.svg</file>
@@ -113,6 +114,7 @@
     <file>icons/trending_flat.svg</file>
     <file>icons/tune.svg</file>
     <file>icons/visibility.svg</file>
+    <file>icons/volume_up.svg</file>
     <file>icons/zoom_in.svg</file>
     <file>icons/zoom_out.svg</file>
     <file>icons/LICENSE</file>

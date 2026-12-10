@@ -622,7 +622,7 @@ void AutomationViewModel::completeFile(const QList<QUrl> &urls) {
     if (impl_->dialogKind != AutomationJob::Kind::File || !impl_->job) return;
     impl_->dialogKind.reset();
     QStringList paths;
-    for (const auto &url : urls) if (url.isLocalFile()) paths.push_back(QDir::toNativeSeparators(url.toLocalFile()));
+    for (const auto &url : urls) if (url.isLocalFile()) paths.push_back(QDir::toNativeSeparators(aegisub_qt::normalizeLocalFilePath(url)));
     impl_->job->reply({{QStringLiteral("paths"), paths}});
 }
 
@@ -830,7 +830,7 @@ void AutomationViewModel::addScripts(const QList<QUrl> &urls) {
         QScopedValueRollback guard(impl_->busy, true);
         for (const auto &url : urls) {
             if (!url.isLocalFile()) continue;
-            const QFileInfo file(url.toLocalFile());
+            const QFileInfo file(aegisub_qt::normalizeLocalFilePath(url));
             if (!file.isFile() || !isScript(file)) continue;
             try {
                 impl_->append(file.absoluteFilePath(), false);
@@ -1125,9 +1125,9 @@ bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encodi
     const auto name = impl_->i18n.t(QStringLiteral("Export Subtitles"));
     try {
         if (!exportEncodings().contains(encoding)) return reportError(name, QStringLiteral("Unknown text encoding"));
-        if (!impl_->document.filePath().isEmpty() && pathKey(url.toLocalFile()) == pathKey(impl_->document.filePath()))
+        const auto path = aegisub_qt::normalizeLocalFilePath(url);
+        if (!impl_->document.filePath().isEmpty() && pathKey(path) == pathKey(impl_->document.filePath()))
             return reportError(name, impl_->i18n.t(QStringLiteral("Choose a different file for export.")));
-        const auto path = url.toLocalFile();
         const auto suffix = QFileInfo(path).suffix().toLower();
         if (suffix != QStringLiteral("ass") && suffix != QStringLiteral("srt"))
             return reportError(name, QStringLiteral("Unknown subtitle export format"));

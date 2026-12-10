@@ -1,6 +1,7 @@
 #include "../../options.h"
 #include "../../ass_style_storage.h"
 #include "preferences_vm.h"
+#include "../qt_path.h"
 #include "../aegisub_core.h"
 #include "../ffmpegsource_common_qt.h"
 #include <QFileInfo>
@@ -68,6 +69,7 @@ constexpr Setting settings[] = {
     {"Audio/Auto/Focus"}, {"Audio/Plays When Stepping Video"},
     {"Audio/Inactive Lines Display Mode", 0, 3}, {"Audio/Display/Draw/Inactive Comments"},
     {"Audio/Display/Waveform Style", 0, 1},
+    {"Audio/Zoom/Vertical", 0, 100}, {"Audio/Volume", 0, 100}, {"Audio/Link"},
     {"Video/Default Zoom", 0, 23},
     {"Tool/Visual/Autohide"}, {"Video/Default to Video Zoom"},
     {"Video/Script Resolution Mismatch", 0, 3},
@@ -194,7 +196,7 @@ void PreferencesViewModel::refreshStyleCatalogs() {
 
 bool PreferencesViewModel::setPathOption(const QString &key, const QUrl &url) {
     if (!url.isLocalFile()) return false;
-    return setOption(key, url.toLocalFile());
+    return setOption(key, aegisub_qt::normalizeLocalFilePath(url));
 }
 
 bool PreferencesViewModel::restoreDefaults() {

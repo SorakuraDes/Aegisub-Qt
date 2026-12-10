@@ -3,11 +3,14 @@
 #include <libaegisub/signal.h>
 
 #include <QObject>
+#include <QSize>
 #include <QTimer>
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <functional>
 
 class AssFile;
 class SubtitleGridModel;
@@ -66,6 +69,9 @@ public:
     void setLinkedTimecodesPath(const QString &path);
     void setLinkedKeyframesPath(const QString &path);
     void setVideoUiState(double zoom, int frame);
+    void setVideoResolutionProvider(std::function<QSize()> provider);
+    void setVideoDisplayResolutionProvider(std::function<QSize()> provider);
+    void setLayoutResExplicitlyCleared(bool cleared);
     Q_INVOKABLE void setGridScrollPosition(int row);
     Q_INVOKABLE int gridScrollPosition() const { return grid_scroll_position_; }
 
@@ -93,8 +99,12 @@ signals:
     /// file contents (styles, ...) must rebuild itself.
     void documentAboutToReload();
     void documentReloaded();
+    /// Save-time header synchronization updated [Script Info] (e.g. LayoutRes).
+    void scriptInfoUpdated();
 
 private:
+    void populateDefaultResolutions(AssFile &file) const;
+    bool ensureEffectiveLayoutResolution(AssFile &file) const;
     bool loadFromPath(const QString &path, const QString &recoveryName = {},
                       const QString &explicitCharset = {}, int mkvTrackId = -1);
     bool saveToPath(const QString &path, const QString &explicitCharset = {});
@@ -122,6 +132,7 @@ private:
     QTimer save_change_timer_;
     bool autosave_pending_ = false;
     bool loading_document_ = false;
+    bool layout_res_explicitly_cleared_ = false;
     QString linked_video_path_;
     QString linked_audio_path_;
     QString linked_timecodes_path_;
@@ -129,6 +140,8 @@ private:
     double video_zoom_ = 0.;
     int video_frame_ = 0;
     int grid_scroll_position_ = 0;
+    std::function<QSize()> video_resolution_provider_;
+    std::function<QSize()> video_display_resolution_provider_;
     agi::signal::Connection autosave_enabled_subscription_;
     agi::signal::Connection autosave_interval_subscription_;
 };

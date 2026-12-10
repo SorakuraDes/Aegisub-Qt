@@ -62,6 +62,11 @@ public:
     /// which would otherwise silently keep the document "clean".
     void markSaved();
 
+    /// Refresh the snapshot at the current undo position in place (used when
+    /// save-time header normalization fills missing LayoutResX/Y without
+    /// pushing an extra undo step).
+    void refreshCurrentSnapshot();
+
 signals:
     void canUndoChanged();
     void canRedoChanged();

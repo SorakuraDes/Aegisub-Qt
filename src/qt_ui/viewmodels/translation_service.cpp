@@ -826,6 +826,10 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
                    traditional ? QStringLiteral("選擇性貼上") : QStringLiteral("选择性粘贴"));
         addQtLabel("set script resolution from video",
                    traditional ? QStringLiteral("將腳本解析度設為視訊解析度") : QStringLiteral("将脚本分辨率设为视频分辨率"));
+        addQtLabel("set layout resolution from video",
+                   traditional ? QStringLiteral("將版面解析度設為視訊解析度") : QStringLiteral("将布局分辨率设为视频分辨率"));
+        addQtLabel("set layout resolution",
+                   traditional ? QStringLiteral("設定版面解析度") : QStringLiteral("设置布局分辨率"));
         addQtLabel("position subtitle",
                    traditional ? QStringLiteral("定位字幕") : QStringLiteral("定位字幕"));
         addQtLabel("move subtitle",
@@ -1138,6 +1142,13 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
                    traditional ? QStringLiteral("ASR 行程已結束，結束代碼 %1") : QStringLiteral("ASR 进程退出，返回码 %1"));
         addQtLabel("Failed to parse ASR CLI output: %1",
                    traditional ? QStringLiteral("解析 ASR CLI 輸出失敗：%1") : QStringLiteral("解析 ASR CLI 输出失败：%1"));
+        // Stage 42: Audio vertical zoom / spectrum intensity & link toggle.
+        addQtLabel("Vertical zoom",
+                   traditional ? QStringLiteral("垂直縮放 / 頻譜強度") : QStringLiteral("垂直缩放 / 频谱强度"));
+        addQtLabel("Audio Volume",
+                   traditional ? QStringLiteral("音訊音量") : QStringLiteral("音频音量"));
+        addQtLabel("Link vertical zoom and volume sliders",
+                   traditional ? QStringLiteral("聯動垂直縮放與音量滑塊") : QStringLiteral("联动垂直缩放与音量滑块"));
     }
     catalog = std::move(next);
     return true;

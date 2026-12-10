@@ -238,6 +238,7 @@ void DocumentViewModel::writeAutosave() {
         AssSubtitleFormat format;
         AssFile copy(*file_);
         copy.Properties = file_->Properties;
+        ensureEffectiveLayoutResolution(copy);
         updateSaveProperties(copy, path);
         pruneUnusedFolds(copy);
         format.WriteFile(&copy, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), "UTF-8");
@@ -317,6 +318,99 @@ void DocumentViewModel::setVideoUiState(double zoom, int frame) {
     if (!file_ || loading_document_) return;
     file_->Properties.video_zoom = video_zoom_ = zoom;
     file_->Properties.video_position = video_frame_ = frame;
+}
+
+void DocumentViewModel::setVideoResolutionProvider(std::function<QSize()> provider) {
+    video_resolution_provider_ = std::move(provider);
+}
+
+void DocumentViewModel::setVideoDisplayResolutionProvider(std::function<QSize()> provider) {
+    video_display_resolution_provider_ = std::move(provider);
+}
+
+void DocumentViewModel::setLayoutResExplicitlyCleared(bool cleared) {
+    layout_res_explicitly_cleared_ = cleared;
+}
+
+bool DocumentViewModel::ensureEffectiveLayoutResolution(AssFile &file) const {
+    if (layout_res_explicitly_cleared_)
+        return false;
+    const int lx = file.GetScriptInfoAsInt("LayoutResX");
+    const int ly = file.GetScriptInfoAsInt("LayoutResY");
+    if (lx > 0 && ly > 0)
+        return false;
+
+    int targetX = 0;
+    int targetY = 0;
+    // Match AssFile::GetEffectiveLayoutResolution() in src/ass_file.cpp: prefer
+    // the open video's display resolution, falling back to PlayRes when set.
+    if (video_display_resolution_provider_) {
+        const QSize displaySize = video_display_resolution_provider_();
+        if (displaySize.width() > 0 && displaySize.height() > 0) {
+            targetX = displaySize.width();
+            targetY = displaySize.height();
+        }
+    }
+    if ((targetX <= 0 || targetY <= 0) && video_resolution_provider_) {
+        const QSize storageSize = video_resolution_provider_();
+        if (storageSize.width() > 0 && storageSize.height() > 0) {
+            targetX = storageSize.width();
+            targetY = storageSize.height();
+        }
+    }
+    if (targetX <= 0 || targetY <= 0) {
+        const int playX = file.GetScriptInfoAsInt("PlayResX");
+        const int playY = file.GetScriptInfoAsInt("PlayResY");
+        if (playX > 0 && playY > 0) {
+            targetX = playX;
+            targetY = playY;
+        }
+    }
+    if (targetX <= 0 || targetY <= 0)
+        return false;
+
+    bool changed = false;
+    if (lx <= 0) {
+        file.SetScriptInfo("LayoutResX", std::to_string(targetX));
+        changed = true;
+    }
+    if (ly <= 0) {
+        file.SetScriptInfo("LayoutResY", std::to_string(targetY));
+        changed = true;
+    }
+    return changed;
+}
+
+void DocumentViewModel::populateDefaultResolutions(AssFile &file) const {
+    int playX = file.GetScriptInfoAsInt("PlayResX");
+    int playY = file.GetScriptInfoAsInt("PlayResY");
+    int layoutX = file.GetScriptInfoAsInt("LayoutResX");
+    int layoutY = file.GetScriptInfoAsInt("LayoutResY");
+    if (playX <= 0 && playY <= 0 && video_resolution_provider_) {
+        const QSize storageSize = video_resolution_provider_();
+        const QSize displaySize = video_display_resolution_provider_
+            ? video_display_resolution_provider_()
+            : storageSize;
+        if (storageSize.width() > 0 && storageSize.height() > 0) {
+            playX = storageSize.width();
+            playY = storageSize.height();
+            file.SetScriptInfo("PlayResX", std::to_string(playX));
+            file.SetScriptInfo("PlayResY", std::to_string(playY));
+            const int lx = displaySize.width() > 0 ? displaySize.width() : playX;
+            const int ly = displaySize.height() > 0 ? displaySize.height() : playY;
+            if (layoutX <= 0)
+                file.SetScriptInfo("LayoutResX", std::to_string(lx));
+            if (layoutY <= 0)
+                file.SetScriptInfo("LayoutResY", std::to_string(ly));
+            return;
+        }
+    }
+    if (playX > 0 && playY > 0) {
+        if (layoutX <= 0)
+            file.SetScriptInfo("LayoutResX", std::to_string(playX));
+        if (layoutY <= 0)
+            file.SetScriptInfo("LayoutResY", std::to_string(playY));
+    }
 }
 
 void DocumentViewModel::setGridScrollPosition(int row) {
@@ -415,12 +509,14 @@ bool DocumentViewModel::newDocument() {
         const auto catalog = config::opt
             ? OPT_GET("Subtitle Format/ASS/Default Style Catalog")->GetString() : std::string{};
         tmp.LoadDefault();
+        populateDefaultResolutions(tmp);
         StylesViewModel::loadDefaultCatalog(tmp, QString::fromStdString(catalog));
         QScopedValueRollback<bool> rebuilding(loading_document_, true);
         emit documentAboutToReload();
         file_->swap(tmp);
         save_change_timer_.stop();
         autosave_pending_ = false;
+        layout_res_explicitly_cleared_ = false;
         // A new script starts with the currently open workspace media.
         grid_scroll_position_ = 0;
         setFilePath(QString());
@@ -449,10 +545,11 @@ bool DocumentViewModel::newDocument() {
     }
 }
 
-bool DocumentViewModel::loadFromPath(const QString &path, const QString &recoveryName,
+bool DocumentViewModel::loadFromPath(const QString &rawPath, const QString &recoveryName,
                                      const QString &explicitCharset, int mkvTrackId) {
     if (!file_)
         return false;
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     const bool asAutosave = !recoveryName.isEmpty();
     if (!QFileInfo(path).isFile()) {
         setError(QStringLiteral("File not found: ") + path);
@@ -499,6 +596,8 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
             }
             if (tmp.Events.empty())
                 tmp.Events.push_back(*new AssDialogue);
+            if (tmp.GetScriptInfoAsInt("PlayResX") <= 0 && tmp.GetScriptInfoAsInt("PlayResY") <= 0)
+                populateDefaultResolutions(tmp);
             encoding = "UTF-8";
         } else {
             // TextFileReader treats an empty encoding as a literal charset name
@@ -517,6 +616,7 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
                 format.ReadFile(&tmp, native, agi::vfr::Framerate(), encoding);
                 if (tmp.Events.empty())
                     tmp.Events.push_back(*new AssDialogue);
+                populateDefaultResolutions(tmp);
             }
             else {
                 AssSubtitleFormat format;
@@ -529,6 +629,7 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
         file_->swap(tmp);
         save_change_timer_.stop();
         autosave_pending_ = false;
+        layout_res_explicitly_cleared_ = false;
         const auto base = QFileInfo(path).absoluteDir();
         linked_video_path_ = localPath(file_->Properties.video_file, base);
         linked_audio_path_ = localPath(file_->Properties.audio_file, base);
@@ -589,7 +690,7 @@ bool DocumentViewModel::openFileWithCharset(const QUrl &url, const QString &char
         setError(QStringLiteral("Only local files are supported"));
         return false;
     }
-    return loadFromPath(url.toLocalFile(), {}, charset);
+    return loadFromPath(aegisub_qt::normalizeLocalFilePath(url), {}, charset);
 }
 
 bool DocumentViewModel::openLocalPath(const QString &path) {
@@ -600,9 +701,10 @@ bool DocumentViewModel::openLocalPathWithCharset(const QString &path, const QStr
     return loadFromPath(path, {}, charset);
 }
 
-bool DocumentViewModel::saveToPath(const QString &path, const QString &explicitCharset) {
+bool DocumentViewModel::saveToPath(const QString &rawPath, const QString &explicitCharset) {
     if (!file_)
         return false;
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (!recovery_source_.isEmpty() && QFileInfo(path).canonicalFilePath() == recovery_source_) {
         setError(QStringLiteral("Choose a different file name to save this recovered copy."));
         return false;
@@ -611,6 +713,7 @@ bool DocumentViewModel::saveToPath(const QString &path, const QString &explicitC
         std::string outEncoding = resolveCharsetName(explicitCharset);
         if (outEncoding.empty())
             outEncoding = "UTF-8";
+        bool syncedLayoutRes = false;
         if (isSrtPath(path)) {
             SRTSubtitleFormat format;
             format.WriteFile(file_, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), outEncoding);
@@ -619,9 +722,15 @@ bool DocumentViewModel::saveToPath(const QString &path, const QString &explicitC
             AssSubtitleFormat format;
             AssFile copy(*file_);
             copy.Properties = file_->Properties;
+            syncedLayoutRes = ensureEffectiveLayoutResolution(copy);
             updateSaveProperties(copy, path);
             pruneUnusedFolds(copy);
             format.WriteFile(&copy, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), outEncoding);
+            if (syncedLayoutRes) {
+                ensureEffectiveLayoutResolution(*file_);
+                if (undoManager_)
+                    undoManager_->refreshCurrentSnapshot();
+            }
         }
         setFilePath(path);
         updateSaveProperties(*file_, path);
@@ -631,6 +740,8 @@ bool DocumentViewModel::saveToPath(const QString &path, const QString &explicitC
         // title bar drops the '*' and undoing back here clears it again.
         if (undoManager_)
             undoManager_->markSaved();
+        if (syncedLayoutRes)
+            emit scriptInfoUpdated();
         setEncoding(QString::fromStdString(outEncoding));
         clearErrorIfNeeded();
         qInfo() << "[document] saved" << path << "encoding" << QString::fromStdString(outEncoding);
@@ -659,7 +770,7 @@ bool DocumentViewModel::saveFileAsWithCharset(const QUrl &url, const QString &ch
         setError(QStringLiteral("Only local files are supported"));
         return false;
     }
-    return saveToPath(url.toLocalFile(), charset);
+    return saveToPath(aegisub_qt::normalizeLocalFilePath(url), charset);
 }
 
 bool DocumentViewModel::saveLocalPath(const QString &path) {
@@ -677,7 +788,8 @@ bool DocumentViewModel::canSaveAsSrt() const {
     return format.CanSave(file_);
 }
 
-bool DocumentViewModel::hasMkvSubtitles(const QString &path) const {
+bool DocumentViewModel::hasMkvSubtitles(const QString &rawPath) const {
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     if (path.isEmpty() || !QFileInfo(path).isFile())
         return false;
     return aegisub_qt::HasMkvSubtitles(aegisub_qt::ToNativePath(path));
@@ -771,8 +883,9 @@ bool DocumentViewModel::openAutosave(const QString &path) {
     return selectAutosave(path) && openSelectedAutosave();
 }
 
-bool DocumentViewModel::selectAutosave(const QString &path) {
+bool DocumentViewModel::selectAutosave(const QString &rawPath) {
     clearSelectedAutosave();
+    const QString path = aegisub_qt::normalizeLocalFilePath(rawPath);
     const QFileInfo requested(path);
     if (requested.isAbsolute()) {
         const auto absolute = QDir::cleanPath(requested.absoluteFilePath());
@@ -851,7 +964,8 @@ QVariantMap DocumentViewModel::classifyLocalPaths(const QStringList &paths) {
     QString keyframes;
 
     for (const QString &rawPath : paths) {
-        const QFileInfo info(rawPath);
+        const QString normalizedPath = aegisub_qt::normalizeLocalFilePath(rawPath);
+        const QFileInfo info(normalizedPath);
         if (!info.isFile())
             continue;
         const QString absPath = info.absoluteFilePath();

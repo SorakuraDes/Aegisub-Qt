@@ -140,6 +140,7 @@
     }, [&] { return audioVM.hasAudio() && gridModel.activeRow() >= 0; });
     command("audio/opt/autocommit", "Audio", [&] { audioVM.setAutoCommit(!audioVM.autoCommit()); });
     command("audio/opt/autonext", "Audio", [&] { audioVM.setNextLineOnCommit(!audioVM.nextLineOnCommit()); });
+    command("audio/opt/vertical_link", "Audio", [&] { audioVM.setLinkVerticalZoom(!audioVM.linkVerticalZoom()); });
     command("time/prev", "Audio", [&] { karaokeVM.prevSyllable(); },
             [&] { return karaokeVM.karaokeMode(); });
     command("time/next", "Audio", [&] { karaokeVM.nextSyllable(); },

@@ -9,6 +9,7 @@
 #include <QHoverEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -107,6 +108,11 @@ void AudioWaveformItem::setViewModel(QObject *view_model) {
             update();
         });
         connect(vm_, &AudioViewModel::spectrumModeChanged, this, [this] { polish(); update(); });
+        connect(vm_, &AudioViewModel::verticalZoomChanged, this, [this] {
+            if (vm_ && vm_->spectrumMode() && !spectrum_rows_.empty())
+                rebuildSpectrumImage();
+            update();
+        });
         connect(vm_, &AudioViewModel::activeTimesChanged, this, [this] { update(); });
         connect(vm_, &AudioViewModel::playbackTimeChanged, this, [this] { update(); });
         connect(vm_, &AudioViewModel::playingChanged, this, [this] { update(); });
@@ -272,6 +278,11 @@ void AudioWaveformItem::recolorSpectrum() {
 void AudioWaveformItem::invalidatePeaks() {
     peaks_valid_ = false;
     spectrum_ = {};
+    spectrum_rows_.clear();
+    spectrum_columns_ = 0;
+    spectrum_start_ = -1;
+    spectrum_end_ = -1;
+    spectrum_decoded_ = -1;
     polish();
 }
 
@@ -304,10 +315,12 @@ void AudioWaveformItem::refreshSpectrum() {
     vm_->computeSpectrum(first, end, columns, levels);
     if (levels.size() != size_t(columns) * bins) {
         spectrum_ = {};
+        spectrum_rows_.clear();
+        spectrum_columns_ = 0;
         return;
     }
-    spectrum_ = QImage(columns, bins, QImage::Format_Indexed8);
-    if (spectrum_.isNull()) return;
+    spectrum_rows_.resize(size_t(bins) * size_t(columns));
+    spectrum_columns_ = columns;
     // A logarithmic vertical scale gives speech and the 440 Hz test tone room.
     for (int y = 0; y < bins; ++y) {
         const auto binAt = [bins](double row) {
@@ -315,14 +328,40 @@ void AudioWaveformItem::refreshSpectrum() {
         };
         const int low = std::clamp(int(std::lround(binAt(y + 0.5))), 0, bins - 1);
         const int high = std::clamp(int(std::lround(binAt(y - 0.5))), low, bins - 1);
-        auto row = spectrum_.scanLine(y);
+        float *dest = spectrum_rows_.data() + size_t(y) * size_t(columns);
         for (int x = 0; x < columns; ++x) {
-            auto base = levels.data() + size_t(x) * bins;
-            row[x] = uchar(std::lround(*std::max_element(base + low, base + high + 1) * 255.0));
+            const float *base = levels.data() + size_t(x) * bins;
+            dest[x] = *std::max_element(base + low, base + high + 1);
+        }
+    }
+    rebuildSpectrumImage();
+}
+
+void AudioWaveformItem::rebuildSpectrumImage() {
+    constexpr int bins = aegisub_qt::AudioBridge::spectrumBins;
+    if (spectrum_columns_ <= 0 ||
+        spectrum_rows_.size() != size_t(bins) * size_t(spectrum_columns_)) {
+        spectrum_ = {};
+        return;
+    }
+    if (spectrum_.width() != spectrum_columns_ || spectrum_.height() != bins ||
+        spectrum_.format() != QImage::Format_Indexed8) {
+        spectrum_ = QImage(spectrum_columns_, bins, QImage::Format_Indexed8);
+        if (spectrum_.isNull())
+            return;
+    }
+    // Match src/audio_renderer_spectrum.cpp: vertical zoom scales normalized
+    // log-spectrum intensity before clamping to [0, 1] and palette mapping.
+    const float scale = float(vm_ ? vm_->amplitudeScale() : 1.0);
+    for (int y = 0; y < bins; ++y) {
+        const float *src = spectrum_rows_.data() + size_t(y) * size_t(spectrum_columns_);
+        uchar *row = spectrum_.scanLine(y);
+        for (int x = 0; x < spectrum_columns_; ++x) {
+            const float scaled = std::clamp(src[x] * scale, 0.0f, 1.0f);
+            row[x] = uchar(std::lround(scaled * 255.0f));
         }
     }
     recolorSpectrum();
-
 }
 
 void AudioWaveformItem::refreshPeaks() {
@@ -446,6 +485,7 @@ void AudioWaveformItem::paint(QPainter *painter) {
     if (!show_spectrum && peaks_valid_) {
         const int columns = std::min<int>(peaks_width_, int(peak_min_.size()));
         const bool show_average = vm_->waveformStyle() == 1;
+        const double amp_scale = vm_->amplitudeScale();
         QPen outside_pen(kWaveOutside);
         outside_pen.setWidthF(1.0);
         QPen inside_pen(kWaveInside);
@@ -463,15 +503,15 @@ void AudioWaveformItem::paint(QPainter *painter) {
                 painter->setPen(selected ? inside_pen : outside_pen);
                 inside = selected;
             }
-            const double low = std::clamp(double(peak_min_[size_t(x)]), -1.0, 1.0);
-            const double high = std::clamp(double(peak_max_[size_t(x)]), -1.0, 1.0);
+            const double low = std::clamp(double(peak_min_[size_t(x)]) * amp_scale, -1.0, 1.0);
+            const double high = std::clamp(double(peak_max_[size_t(x)]) * amp_scale, -1.0, 1.0);
             double y_top = center_y - high * amplitude;
             double y_bottom = center_y - low * amplitude;
             if (y_bottom - y_top < 1.0)
                 y_bottom = y_top + 1.0;
             painter->drawLine(QPointF(column_x, y_top), QPointF(column_x, y_bottom));
             if (show_average && size_t(x) < peak_rms_.size()) {
-                const double rms = std::clamp(double(peak_rms_[size_t(x)]), 0.0, 1.0);
+                const double rms = std::clamp(double(peak_rms_[size_t(x)]) * amp_scale, 0.0, 1.0);
                 if (rms > 0.0) {
                     const double rms_top = center_y - rms * amplitude;
                     const double rms_bottom = std::max(rms_top + 1.0, center_y + rms * amplitude);
@@ -483,15 +523,57 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
+    const bool dark_bg = kBackground.lightnessF() < 0.5;
+    const QColor marker_backdrop = dark_bg ? QColor(0, 0, 0, 190) : QColor(255, 255, 255, 200);
+    constexpr double kFootSize = 7.0;
+    const auto drawBoundary = [&](double x, const QColor &line_color, int foot_dir, bool with_backdrop) {
+        if (x < 0.0 || x > w)
+            return;
+        if (with_backdrop) {
+            QPen back_pen(marker_backdrop);
+            back_pen.setWidthF(line_width + 2.0);
+            back_pen.setCapStyle(Qt::FlatCap);
+            painter->setPen(back_pen);
+            painter->drawLine(QPointF(x, wave_top), QPointF(x, h));
+        }
+        QPen pen(line_color);
+        pen.setWidthF(line_width);
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        painter->drawLine(QPointF(x, wave_top), QPointF(x, h));
+
+        // Top and bottom directional corner feet matching AudioDisplay::PaintFoot
+        // (foot_dir = +1 points right for Start; -1 points left for End).
+        if (foot_dir != 0 && wave_height >= kFootSize * 2.0) {
+            const double base_x = x + foot_dir * (line_width * 0.5);
+            const QPolygonF top_foot({
+                QPointF(base_x, wave_top),
+                QPointF(base_x + foot_dir * kFootSize, wave_top),
+                QPointF(base_x, wave_top + kFootSize),
+            });
+            const QPolygonF bot_foot({
+                QPointF(base_x, h),
+                QPointF(base_x + foot_dir * kFootSize, h),
+                QPointF(base_x, h - kFootSize),
+            });
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setBrush(line_color);
+            painter->setPen(with_backdrop ? QPen(marker_backdrop, 1.0) : QPen(Qt::NoPen));
+            painter->drawPolygon(top_foot);
+            painter->drawPolygon(bot_foot);
+            painter->restore();
+        }
+    };
+
     // ---- Inactive lines --------------------------------------------------
     const auto inactive_ranges = vm_->inactiveLineRanges(int(view_start),
                                                          int(view_start + seconds_visible));
     if (!inactive_ranges.empty()) {
-        const auto kInactiveLine = color("inactive").isValid() ? color("inactive") : kTickMajor;
+        const QColor default_inactive = dark_bg ? QColor(0xD0, 0xD7, 0xDE) : QColor(0x47, 0x55, 0x69);
+        const auto kInactiveLine = color("inactive").isValid() ? color("inactive") : default_inactive;
         QColor inactive_fill = kInactiveLine;
-        inactive_fill.setAlpha(24);
-        QPen inactive_pen(kInactiveLine);
-        inactive_pen.setWidthF(line_width);
+        inactive_fill.setAlpha(show_spectrum ? 48 : 38);
         for (const auto &range : inactive_ranges) {
             const double rx1 = msToX(range.start_ms);
             const double rx2 = msToX(range.end_ms);
@@ -500,11 +582,8 @@ void AudioWaveformItem::paint(QPainter *painter) {
             if (fill_right > fill_left)
                 painter->fillRect(QRectF(fill_left, wave_top, fill_right - fill_left, wave_height),
                                   inactive_fill);
-            painter->setPen(inactive_pen);
-            if (rx1 >= 0.0 && rx1 <= w)
-                painter->drawLine(QPointF(rx1, wave_top), QPointF(rx1, h));
-            if (rx2 >= 0.0 && rx2 <= w)
-                painter->drawLine(QPointF(rx2, wave_top), QPointF(rx2, h));
+            drawBoundary(rx1, kInactiveLine, +1, show_spectrum);
+            drawBoundary(rx2, kInactiveLine, -1, show_spectrum);
         }
     }
 
@@ -625,18 +704,8 @@ void AudioWaveformItem::paint(QPainter *painter) {
     }
 
     // ---- Start / End lines ----------------------------------------------
-    QPen start_pen(kStartLine);
-    start_pen.setWidthF(line_width);
-    painter->setPen(start_pen);
-    if (start_x >= 0 && start_x <= w)
-        painter->drawLine(QPointF(start_x, kRulerHeight), QPointF(start_x, h));
-
-    QPen end_pen(kEndLine);
-    end_pen.setWidthF(line_width);
-    painter->setPen(end_pen);
-    if (end_x >= 0 && end_x <= w)
-        painter->drawLine(QPointF(end_x, kRulerHeight), QPointF(end_x, h));
-
+    drawBoundary(start_x, kStartLine, +1, show_spectrum);
+    drawBoundary(end_x, kEndLine, -1, show_spectrum);
 }
 
 void AudioWaveformItem::hoverEnterEvent(QHoverEvent *event) {
@@ -911,7 +980,9 @@ void AudioWaveformItem::wheelEvent(QWheelEvent *event) {
     if (delta == 0)
         return;
 
-    if (event->modifiers().testFlag(Qt::ControlModifier) != vm_->wheelDefaultsToZoom()) {
+    if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+        vm_->setVerticalZoom(vm_->verticalZoom() + (delta > 0 ? 3 : -3));
+    } else if (event->modifiers().testFlag(Qt::ControlModifier) != vm_->wheelDefaultsToZoom()) {
         vm_->zoomBy(delta > 0 ? 1.25 : 0.8);
     } else {
         const int step = std::max(100, visibleMs() / 8);

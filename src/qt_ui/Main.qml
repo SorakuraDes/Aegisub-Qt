@@ -128,10 +128,12 @@ ApplicationWindow {
     Connections {
         target: videoVM
         function onHasVideoChanged() {
-            if (!videoVM.hasVideo)
+            if (!videoVM.hasVideo) {
+                resolutionMismatchDialog.close()
                 mainWindow.returnVideoToMain(false, false)
-            else if (videoVM.preferDetached())
+            } else if (videoVM.preferDetached()) {
                 mainWindow.detachVideo()
+            }
         }
     }
     readonly property bool showAudioPanel: audioVM.hasAudio && (workspaceLayout === 2 || workspaceLayout === 3)
@@ -282,7 +284,7 @@ ApplicationWindow {
 
     property bool skipLinkedVideo: false
     property bool skipLinkedAudio: false
-    function openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath, zoomPercent, frame, skipVideo, skipAudio) {
+    function openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath, zoomPercent, frame, skipVideo, skipAudio, interactive) {
         let videoChanged = false
         if (!skipVideo) {
             if (videoPath.length === 0) {
@@ -293,7 +295,7 @@ ApplicationWindow {
             } else if (videoPath === videoVM.filePath) {
                 videoVM.zoomPercent = zoomPercent
                 if (frame >= 0) videoVM.seekFrame(frame)
-            } else if (videoVM.openLocalPath(videoPath)) {
+            } else if (interactive ? videoVM.openVideoPath(videoPath) : videoVM.openLocalPath(videoPath)) {
                 videoChanged = true
                 videoVM.applyDocumentAspectRatio()
                 videoVM.zoomPercent = zoomPercent
@@ -342,7 +344,7 @@ ApplicationWindow {
                 linkedMediaDialog.open()
             } else {
                 mainWindow.openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath,
-                                           zoomPercent, frame, skipVideo, skipAudio)
+                                           zoomPercent, frame, skipVideo, skipAudio, false)
             }
         }
     }
@@ -931,7 +933,7 @@ ApplicationWindow {
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Open Video..."); commandId: "video/open"}
             CommandMenuItem { text: i18n.t("Close Video"); enabled: videoVM.hasVideo; commandId: "video/close"}
-            RecentMenu { objectName: "recentVideosMenu"; paths: mruVM.videos; onOpenPath: path => videoVM.openLocalPath(path) }
+            RecentMenu { objectName: "recentVideosMenu"; paths: mruVM.videos; onOpenPath: path => videoVM.openVideoPath(path) }
             CommandMenuItem { text: i18n.t("Use Dummy Video..."); commandId: "video/open/dummy"}
             CommandMenuItem { text: i18n.t("Show Video Details"); enabled: videoVM.hasVideo; commandId: "video/details"}
             MenuSeparator {}
@@ -1150,6 +1152,7 @@ ApplicationWindow {
         function onDocumentReloaded() {
             if (spellCheckerDialog.visible) spellCheckerDialog.close()
             if (kanjiTimerDialog.visible) kanjiTimerDialog.close()
+            if (resolutionMismatchDialog.visible) resolutionMismatchDialog.close()
         }
     }
     Connections {
@@ -1333,7 +1336,7 @@ ApplicationWindow {
         property bool skipVideo: false
         property bool skipAudio: false
         onAccepted: mainWindow.openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath,
-                                               zoomPercent, frame, skipVideo, skipAudio)
+                                               zoomPercent, frame, skipVideo, skipAudio, true)
         contentItem: Label {
             wrapMode: Text.WrapAnywhere
             text: [linkedMediaDialog.skipVideo ? "" : (linkedMediaDialog.videoPath || (videoVM.hasVideo ? i18n.t("Close Video") : "")),

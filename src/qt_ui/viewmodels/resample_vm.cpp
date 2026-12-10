@@ -75,7 +75,9 @@ bool ResampleViewModel::apply(const QString &width, const QString &height) {
     if (source_width_ < 1 || source_height_ < 1)
         return false;
     if (targetWidth == file_->GetScriptInfoAsInt("PlayResX") &&
-        targetHeight == file_->GetScriptInfoAsInt("PlayResY"))
+        targetHeight == file_->GetScriptInfoAsInt("PlayResY") &&
+        targetWidth == file_->GetScriptInfoAsInt("LayoutResX") &&
+        targetHeight == file_->GetScriptInfoAsInt("LayoutResY"))
         return true;
 
     return applyWithArMode(targetWidth, targetHeight, static_cast<int>(ResampleARMode::Stretch));
@@ -123,7 +125,20 @@ bool ResampleViewModel::applyFull(int sourceX, int sourceY, int destX, int destY
         settings.margin[3] = marginBottom;
     }
 
-    ResampleResolution(file_, settings);
+    // Keep LayoutResX/Y aligned with PlayResX/Y in the exact same undo commit
+    // produced by ResampleResolution() so saved scripts never trigger the
+    // upstream arch1t3cht "LayoutRes not set" warning.
+    const std::string previousLayoutX = file_->GetScriptInfo("LayoutResX");
+    const std::string previousLayoutY = file_->GetScriptInfo("LayoutResY");
+    file_->SetScriptInfo("LayoutResX", std::to_string(destX));
+    file_->SetScriptInfo("LayoutResY", std::to_string(destY));
+    try {
+        ResampleResolution(file_, settings);
+    } catch (...) {
+        file_->SetScriptInfo("LayoutResX", previousLayoutX);
+        file_->SetScriptInfo("LayoutResY", previousLayoutY);
+        throw;
+    }
     refreshSource();
     return true;
 }
