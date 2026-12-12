@@ -145,6 +145,11 @@ def copy_data(build, package):
             raise RuntimeError(f"No Automation scripts found in {directory}")
         for source in scripts:
             copy(source, package / source.relative_to(ROOT))
+    qt_autoload_dir = ROOT / "src/qt_ui/automation/autoload"
+    if qt_autoload_dir.is_dir():
+        for source in sorted(qt_autoload_dir.rglob("*")):
+            if source.is_file() and source.suffix in {".lua", ".moon"}:
+                copy(source, package / "automation/autoload" / source.relative_to(qt_autoload_dir))
     for dictionary in sorted((ROOT / "dictionaries").glob("*.dic")):
         affix = dictionary.with_suffix(".aff")
         if affix.is_file():

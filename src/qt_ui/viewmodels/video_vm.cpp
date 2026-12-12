@@ -350,9 +350,7 @@ bool VideoViewModel::decodeFrame(int frame, bool withSubtitles, VideoFrame &outp
 int VideoViewModel::videoWidth() const { return bridge_->Width(); }
 double VideoViewModel::sourceDisplayAspectRatio() const { return bridge_->DisplayAspectRatio(); }
 std::vector<int> VideoViewModel::sourceKeyframes() const {
-    if (hasVideo())
-        return keyframe_frames_;
-    return external_keyframes_;
+    return keyframe_frames_;
 }
 int VideoViewModel::videoHeight() const { return bridge_->Height(); }
 

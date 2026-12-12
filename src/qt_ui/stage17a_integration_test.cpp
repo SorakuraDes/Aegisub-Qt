@@ -277,8 +277,10 @@ int runStage17AIntegrationTest(QQmlApplicationEngine &engine, bool restart) {
     const auto multiple = entries(grid);
     CHECK(multiple[0] == "Comment: 4,0:00:00.20,0:00:00.90,Accent,Pat,1,2,3,FX,one" &&
           multiple[2] == "Dialogue: 5,0:00:01.00,0:00:02.50,Default,Eve,4,5,6,EF,two" &&
-          multiple[1] == baseline[1] && multiple[3] == baseline[3] && selected({0, 2, 3}),
-          "multi-row paste did not respect field order or source underrun" << multiple);
+          multiple[1] == baseline[1] &&
+          multiple[3] == "Comment: 4,0:00:00.20,0:00:00.90,Accent,Pat,1,2,3,FX,one" &&
+          selected({0, 2, 3}),
+          "multi-row paste did not respect field order or source cycling" << multiple);
     CHECK(activateGrid(), "grid did not regain focus for undo");
     QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
     CHECK(entries(grid) == baseline && !document->dirty(), "multi-row paste undo failed");

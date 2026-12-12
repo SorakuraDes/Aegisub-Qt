@@ -12,6 +12,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <typeinfo>
@@ -151,11 +152,9 @@ bool PasteOverViewModel::accept() {
              targets.size() < static_cast<size_t>(entries_.size()); ++row)
             targets.push_back(grid_->dialogueAt(row));
     } else {
-        for (int row : selected) {
-            if (targets.size() == static_cast<size_t>(entries_.size()))
-                break;
+        targets.reserve(static_cast<size_t>(selected.size()));
+        for (int row : selected)
             targets.push_back(grid_->dialogueAt(row));
-        }
     }
     if (targets.empty()) {
         cancel();
@@ -168,16 +167,17 @@ bool PasteOverViewModel::accept() {
         }
     }
 
+    const qsizetype parseCount = std::min<qsizetype>(entries_.size(), static_cast<qsizetype>(targets.size()));
     std::vector<std::unique_ptr<AssDialogue>> parsed;
-    parsed.reserve(targets.size());
-    for (qsizetype i = 0; i < static_cast<qsizetype>(targets.size()); ++i)
+    parsed.reserve(static_cast<size_t>(parseCount));
+    for (qsizetype i = 0; i < parseCount; ++i)
         parsed.push_back(parseLine(entries_[i]));
 
     const auto fields = fields_;
     entries_.clear();
     for (size_t i = 0; i < targets.size(); ++i) {
         auto &target = *targets[i];
-        const auto &source = *parsed[i];
+        const auto &source = *parsed[i % parsed.size()];
         if (fields[Comment]) target.Comment = source.Comment;
         if (fields[Layer])   target.Layer = source.Layer;
         if (fields[Start])   target.Start = source.Start;

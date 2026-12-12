@@ -976,17 +976,58 @@ void AudioWaveformItem::wheelEvent(QWheelEvent *event) {
         return;
     }
 
-    const int delta = event->angleDelta().y();
-    if (delta == 0)
+    const QPoint pixelDelta = event->pixelDelta();
+    const QPoint angleDelta = event->angleDelta();
+    if (pixelDelta.isNull() && angleDelta.isNull())
         return;
 
+    const auto zoomSteps = [&]() -> double {
+        if (!angleDelta.isNull())
+            return double(angleDelta.y() != 0 ? angleDelta.y() : angleDelta.x()) / 120.0;
+        return double(pixelDelta.y() != 0 ? pixelDelta.y() : pixelDelta.x()) / 120.0;
+    };
+
     if (event->modifiers().testFlag(Qt::ShiftModifier)) {
-        vm_->setVerticalZoom(vm_->verticalZoom() + (delta > 0 ? 3 : -3));
+        wheel_scroll_accum_ms_ = 0.0;
+        const double steps = zoomSteps();
+        if ((wheel_vzoom_accum_ > 0.0 && steps < 0.0) || (wheel_vzoom_accum_ < 0.0 && steps > 0.0))
+            wheel_vzoom_accum_ = 0.0;
+        wheel_vzoom_accum_ += steps * 3.0;
+        const int whole = int(std::trunc(wheel_vzoom_accum_));
+        if (whole != 0) {
+            wheel_vzoom_accum_ -= whole;
+            vm_->setVerticalZoom(vm_->verticalZoom() + whole);
+        }
     } else if (event->modifiers().testFlag(Qt::ControlModifier) != vm_->wheelDefaultsToZoom()) {
-        vm_->zoomBy(delta > 0 ? 1.25 : 0.8);
+        wheel_scroll_accum_ms_ = 0.0;
+        wheel_vzoom_accum_ = 0.0;
+        const double steps = zoomSteps();
+        if (steps != 0.0)
+            vm_->zoomBy(std::pow(1.25, steps));
     } else {
-        const int step = std::max(100, visibleMs() / 8);
-        vm_->scrollByMs(delta > 0 ? -step : step);
+        wheel_vzoom_accum_ = 0.0;
+        double deltaMs = 0.0;
+        if (!pixelDelta.isNull()) {
+            const int px = std::abs(pixelDelta.x()) >= std::abs(pixelDelta.y())
+                ? pixelDelta.x() : pixelDelta.y();
+            const double msPerPx = width() > 1.0 ? (double(visibleMs()) / width()) : 1.0;
+            deltaMs = -double(px) * msPerPx;
+        } else {
+            const int raw = std::abs(angleDelta.x()) >= std::abs(angleDelta.y())
+                ? angleDelta.x() : angleDelta.y();
+            const double stepMs = std::max(100.0, double(visibleMs()) / 8.0);
+            deltaMs = -(double(raw) / 120.0) * stepMs;
+        }
+        if ((wheel_scroll_accum_ms_ > 0.0 && deltaMs < 0.0) ||
+            (wheel_scroll_accum_ms_ < 0.0 && deltaMs > 0.0)) {
+            wheel_scroll_accum_ms_ = 0.0;
+        }
+        wheel_scroll_accum_ms_ += deltaMs;
+        const int wholeMs = int(std::trunc(wheel_scroll_accum_ms_));
+        if (wholeMs != 0) {
+            wheel_scroll_accum_ms_ -= wholeMs;
+            vm_->scrollByMs(wholeMs);
+        }
     }
 
     event->accept();

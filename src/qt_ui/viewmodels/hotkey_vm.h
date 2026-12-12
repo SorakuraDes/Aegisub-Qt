@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QAbstractItemModel>
 #include <QObject>
 #include <QStringList>
 #include <QVariant>
@@ -17,6 +18,7 @@ class HotkeyViewModel final : public QObject {
     Q_PROPERTY(QStringList contexts READ contexts NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+    Q_PROPERTY(QAbstractItemModel *rowModel READ rowModel CONSTANT)
 
 public:
     explicit HotkeyViewModel(TranslationService &i18n, QObject *parent = nullptr);
@@ -31,12 +33,14 @@ public:
     QStringList contexts() const;
     QString error() const;
     bool recording() const;
+    QAbstractItemModel *rowModel() const;
 
     Q_INVOKABLE bool dispatch(const QString &id);
     Q_INVOKABLE QString menuShortcut(const QString &commandId, const QString &context) const;
     Q_INVOKABLE QString tooltipShortcut(const QString &commandId, const QString &context = QStringLiteral("Default")) const;
     Q_INVOKABLE QString contextName(const QString &context) const;
     Q_INVOKABLE QVariantList rows(const QString &context, const QString &search) const;
+    Q_INVOKABLE void setFilter(const QString &context, const QString &search);
     Q_INVOKABLE bool rebind(const QString &context, const QString &command, const QString &oldKey, const QString &newKey);
     Q_INVOKABLE bool restoreDefaults();
     Q_INVOKABLE bool beginRecording(QObject *window);

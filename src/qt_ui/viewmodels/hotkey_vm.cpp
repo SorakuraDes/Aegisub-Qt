@@ -9,6 +9,7 @@
 #include "translation_service.h"
 #include "../qt_path.h"
 
+#include <QAbstractListModel>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -402,6 +403,60 @@ bool stageBindings(const QString &parent, const QJsonObject &map, const agi::hot
     error = HotkeyViewModel::tr("The staged hotkey bindings do not match the requested changes.");
     return false;
 }
+
+class HotkeyRowModel final : public QAbstractListModel {
+public:
+    enum Role { ModelDataRole = Qt::UserRole + 1 };
+
+    explicit HotkeyRowModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override {
+        return parent.isValid() ? 0 : static_cast<int>(rows_.size());
+    }
+
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override {
+        if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size())
+            return {};
+        if (role == ModelDataRole)
+            return rows_.at(index.row());
+        return {};
+    }
+
+    QHash<int, QByteArray> roleNames() const override {
+        return {{ModelDataRole, "modelData"}};
+    }
+
+    void sync(const QVariantList &nextRows) {
+        if (nextRows.size() == rows_.size()) {
+            bool sameKeys = true;
+            for (qsizetype i = 0; i < rows_.size(); ++i) {
+                const auto oldMap = rows_.at(i).toMap();
+                const auto newMap = nextRows.at(i).toMap();
+                if (oldMap.value(QStringLiteral("context")) != newMap.value(QStringLiteral("context")) ||
+                    oldMap.value(QStringLiteral("command")) != newMap.value(QStringLiteral("command"))) {
+                    sameKeys = false;
+                    break;
+                }
+            }
+            if (sameKeys) {
+                for (qsizetype i = 0; i < rows_.size(); ++i) {
+                    if (rows_.at(i) != nextRows.at(i)) {
+                        rows_[i] = nextRows.at(i);
+                        const QModelIndex idx = index(static_cast<int>(i));
+                        emit dataChanged(idx, idx, {ModelDataRole});
+                    }
+                }
+                return;
+            }
+        }
+        beginResetModel();
+        rows_ = nextRows;
+        endResetModel();
+    }
+
+private:
+    QVariantList rows_;
+};
 } // namespace
 
 struct HotkeyViewModel::State {
@@ -425,6 +480,9 @@ struct HotkeyViewModel::State {
     bool recording = false;
     bool always = false;
     int revision = 0;
+    std::unique_ptr<HotkeyRowModel> rowModel;
+    QString filterContext;
+    QString filterSearch;
 
     const Command *exact(const QString &id, const QString &context) const {
         auto command = commands.constFind(id);
@@ -473,6 +531,7 @@ struct HotkeyViewModel::State {
 
 HotkeyViewModel::HotkeyViewModel(TranslationService &i18n, QObject *parent)
 : QObject(parent), state_(std::make_unique<State>()), i18n_(i18n) {
+    state_->rowModel = std::make_unique<HotkeyRowModel>(this);
     connect(&i18n_, &TranslationService::languageChanged, this, &HotkeyViewModel::touch);
     if (config::path) {
         const auto path = config::path->Decode("?user/hotkey.json");
@@ -537,7 +596,20 @@ bool HotkeyViewModel::recording() const { return state_->recording; }
 
 void HotkeyViewModel::touch() {
     ++state_->revision;
+    if (state_->rowModel)
+        state_->rowModel->sync(rows(state_->filterContext, state_->filterSearch));
     emit changed();
+}
+
+QAbstractItemModel *HotkeyViewModel::rowModel() const {
+    return state_->rowModel.get();
+}
+
+void HotkeyViewModel::setFilter(const QString &context, const QString &search) {
+    state_->filterContext = context;
+    state_->filterSearch = search;
+    if (state_->rowModel)
+        state_->rowModel->sync(rows(state_->filterContext, state_->filterSearch));
 }
 
 bool HotkeyViewModel::fail(const QString &error) {

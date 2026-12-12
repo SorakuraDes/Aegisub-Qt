@@ -299,9 +299,14 @@ Rectangle {
             color: grid.gridColors["Lines"] || themeVM.outlineVariant
         }
 
-        ListView {
-            id: listView
-            objectName: "subtitleGridList"
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            ListView {
+                id: listView
+                objectName: "subtitleGridList"
+                anchors.fill: parent
             Keys.onPressed: function(event) {
                 if (event.modifiers === Qt.ShiftModifier && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                     gridModel.extendSelectionByVisibleRow(event.key === Qt.Key_Up ? -1 : 1)
@@ -358,9 +363,8 @@ Rectangle {
                     Qt.callLater(listView.restoreScroll)
                 }
             }
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
             model: gridModel
             reuseItems: true
             ScrollBar.vertical: ScrollBar { z: 2 }
@@ -801,6 +805,36 @@ Rectangle {
                         font.pointSize: grid.gridFontSize
                         color: rowDelegate.foregroundOverride || (model.isComment ? themeVM.rowComment : themeVM.onSurface)
                         elide: Text.ElideRight
+                    }
+                }
+            }
+            }
+
+            Item {
+                anchors.fill: parent
+                z: 1
+                WheelHandler {
+                    id: gridWheelHandler
+                    onWheel: function(event) {
+                        if (listView.count <= 0 || listView.contentHeight <= listView.height) {
+                            event.accepted = false
+                            return
+                        }
+                        let dy = 0
+                        if (event.pixelDelta.y !== 0) {
+                            dy = -event.pixelDelta.y
+                        } else if (event.angleDelta.y !== 0) {
+                            dy = -(event.angleDelta.y / 120.0) * grid.rowHeight * 3
+                        } else {
+                            event.accepted = false
+                            return
+                        }
+                        const minY = listView.originY
+                        const maxY = Math.max(minY, listView.originY + listView.contentHeight - listView.height)
+                        const nextY = Math.max(minY, Math.min(maxY, listView.contentY + dy))
+                        listView.cancelFlick()
+                        listView.contentY = nextY
+                        event.accepted = true
                     }
                 }
             }

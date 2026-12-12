@@ -99,16 +99,22 @@ QStringList configuredDirectories(const char *key) {
     if (!config::opt || !config::path) return paths;
     const QString devData = developmentData();
     QSet<QString> seen;
+    const auto addDir = [&](const QString &candidate) {
+        if (!QDir::isAbsolutePath(candidate) || !QFileInfo(candidate).isDir()) return;
+        const auto k = pathKey(candidate);
+        if (seen.contains(k)) return;
+        seen.insert(k);
+        paths.push_back(QDir::cleanPath(candidate));
+    };
     const auto settings = QString::fromStdString(OPT_GET(key)->GetString()).split(u'|', Qt::SkipEmptyParts);
     for (const auto &token : settings) {
         QString dir = pathString(config::path->Decode(token.toStdString()));
-        if (token.startsWith(QStringLiteral("?data/")) && !QFileInfo(dir).isDir() && !devData.isEmpty())
+        const bool devFallback = token.startsWith(QStringLiteral("?data/")) && !QFileInfo(dir).isDir() && !devData.isEmpty();
+        if (devFallback)
             dir = QDir(devData).filePath(token.mid(6));
-        if (!QDir::isAbsolutePath(dir) || !QFileInfo(dir).isDir()) continue;
-        const auto key = pathKey(dir);
-        if (seen.contains(key)) continue;
-        seen.insert(key);
-        paths.push_back(QDir::cleanPath(dir));
+        addDir(dir);
+        if (devFallback && QDir::cleanPath(token) == QStringLiteral("?data/automation/autoload"))
+            addDir(QDir(devData).filePath(QStringLiteral("src/qt_ui/automation/autoload")));
     }
     return paths;
 }
@@ -329,15 +335,22 @@ struct AutomationViewModel::Impl {
         h.log = [scriptPath](int level, const QString &msg) { logMessage(level, QFileInfo(scriptPath).fileName() + QStringLiteral(": ") + msg); };
         h.frameFromMs = [this](int ms) -> std::optional<int> {
             if (video.hasVideo()) return video.frameAtTimeMs(ms, false);
+            const auto fps = video.effectiveFramerateSnapshot();
+            if (fps.IsLoaded()) return fps.FrameAtTime(ms, agi::vfr::START);
             return std::nullopt;
         };
         h.msFromFrame = [this](int frame) -> std::optional<int> {
             if (video.hasVideo()) return video.timeAtFrameMs(frame, false);
+            const auto fps = video.effectiveFramerateSnapshot();
+            if (fps.IsLoaded()) return fps.TimeAtFrame(frame, agi::vfr::START);
             return std::nullopt;
         };
         h.videoSize = [this]() -> std::optional<VideoSize> {
             if (!video.hasVideo()) return std::nullopt;
-            return VideoSize{video.videoWidth(), video.videoHeight(), video.sourceDisplayAspectRatio(), 0};
+            const double ar = video.aspectRatioMode() == 0
+                ? video.sourceDisplayAspectRatio()
+                : video.displayAspectRatio();
+            return VideoSize{video.videoWidth(), video.videoHeight(), ar, video.aspectRatioMode()};
         };
         h.keyframes = [this]() -> std::optional<QVector<int>> {
             const auto &frames = video.sourceKeyframes();
@@ -378,7 +391,7 @@ struct AutomationViewModel::Impl {
     Host workerHost(const QString &scriptPath) {
         Host h;
         const auto state = job;
-        const auto fps = video.framerateSnapshot();
+        const auto fps = video.effectiveFramerateSnapshot();
         const auto live = host(scriptPath);
         const auto frames = live.keyframes();
         const auto size = live.videoSize();

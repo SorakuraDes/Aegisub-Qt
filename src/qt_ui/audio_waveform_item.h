@@ -100,6 +100,8 @@ private:
     int shift_orig_end_ms_ = 0;
     double drag_press_x_ = 0.0;
     bool drag_deferred_ = false;
+    double wheel_scroll_accum_ms_ = 0.0;
+    double wheel_vzoom_accum_ = 0.0;
     int preview_start_ms_ = 0;
     int preview_end_ms_ = 0;
 

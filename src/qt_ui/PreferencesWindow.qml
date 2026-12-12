@@ -492,10 +492,12 @@ Window {
             readonly property int shortcutButtonWidth: 168
             readonly property int rowActionWidth: 28
             readonly property int bindingSpacing: 2
-            readonly property var filteredRows: {
-                hotkeyVM.revision
-                return hotkeyVM.rows(selectedContext, searchField.text)
+
+            function syncFilter() {
+                hotkeyVM.setFilter(selectedContext, searchField.text)
             }
+            onSelectedContextChanged: syncFilter()
+            Component.onCompleted: syncFilter()
 
             function startRecording(context, command, oldKey) {
                 actionError = ""
@@ -559,25 +561,45 @@ Window {
                     placeholderTextColor: themeVM.onSurfaceVariant
                     Accessible.name: placeholderText
                     selectByMouse: true
+                    onTextChanged: hotkeys.syncFilter()
                 }
             }
 
-            RowLayout {
+            Item {
+                id: recordingBanner
                 Layout.fillWidth: true
-                visible: hotkeys.recording
+                Layout.preferredHeight: 34
+                Layout.minimumHeight: 34
+                Layout.maximumHeight: 34
+
                 Label {
-                    objectName: "hotkeyRecordingPrompt"
-                    Layout.fillWidth: true
-                    Accessible.role: Accessible.AlertMessage
-                    text: i18n.t("Press a key combination")
-                    color: themeVM.primary
-                    font.bold: true
-                    wrapMode: Text.Wrap
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !hotkeys.recording
+                    text: i18n.t("Click a shortcut to change it, or + to add one")
+                    color: themeVM.onSurfaceVariant
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
                 }
-                ToolDialogButton {
-                    objectName: "hotkeyCancelRecording"
-                    text: i18n.t("Cancel")
-                    onClicked: hotkeys.cancelRecording()
+
+                RowLayout {
+                    anchors.fill: parent
+                    visible: hotkeys.recording
+                    Label {
+                        objectName: "hotkeyRecordingPrompt"
+                        Layout.fillWidth: true
+                        Accessible.role: Accessible.AlertMessage
+                        text: i18n.t("Press a key combination")
+                        color: themeVM.primary
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    ToolDialogButton {
+                        objectName: "hotkeyCancelRecording"
+                        text: i18n.t("Cancel")
+                        onClicked: hotkeys.cancelRecording()
+                    }
                 }
             }
 
@@ -589,7 +611,7 @@ Window {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 enabled: !hotkeys.recording
-                model: hotkeys.filteredRows
+                model: hotkeyVM.rowModel
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 delegate: ColumnLayout {
                     id: commandRow
@@ -696,6 +718,9 @@ Window {
                                         Layout.preferredWidth: hotkeys.shortcutButtonWidth
                                         Layout.minimumWidth: Layout.preferredWidth
                                         Layout.maximumWidth: Layout.preferredWidth
+                                        Layout.preferredHeight: 32
+                                        Layout.minimumHeight: 32
+                                        Layout.maximumHeight: 32
                                         visible: commandRow.modelData.managed
                                         text: commandRow.modelData.displayBindings[bindingRow.index]
                                         Accessible.name: i18n.t("Change shortcut") + ": " + text + " (" + commandTitle.text + ")"

@@ -1,0 +1,530 @@
+#include "ass_dialogue.h"
+#include "audio_waveform_item.h"
+#include "automation/automation_vm.h"
+#include "viewmodels/audio_vm.h"
+#include "viewmodels/document_vm.h"
+#include "viewmodels/hotkey_vm.h"
+#include "viewmodels/paste_over_vm.h"
+#include "viewmodels/preferences_vm.h"
+#include "viewmodels/subtitle_grid_model.h"
+#include "viewmodels/undo_manager.h"
+#include "viewmodels/video_vm.h"
+
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QMetaObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrl>
+#include <QWheelEvent>
+
+#include <cmath>
+
+namespace {
+
+#define CHECK(cond, ...)                                                              \
+    do {                                                                              \
+        if (!(cond)) {                                                                \
+            qCritical() << "[stage43]" << __LINE__ << ":" << #cond << __VA_ARGS__;    \
+            return 1;                                                                 \
+        }                                                                             \
+    } while (false)
+
+template <class T>
+T *contextObject(QQmlApplicationEngine &engine, const char *name) {
+    return qobject_cast<T *>(engine.rootContext()->contextProperty(QString::fromLatin1(name)).value<QObject *>());
+}
+
+bool writeTextFile(const QString &path, const QByteArray &content) {
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(content) == content.size();
+}
+
+QStringList snapshotEntries(SubtitleGridModel *grid) {
+    QStringList out;
+    for (int i = 0; i < grid->lineCount(); ++i) {
+        if (const auto *d = grid->dialogueAt(i))
+            out.append(QString::fromStdString(d->GetEntryData()));
+    }
+    return out;
+}
+
+int findMacroId(const QVariantList &menu, const QString &name) {
+    for (const auto &item : menu) {
+        const auto map = item.toMap();
+        if (map.value(QStringLiteral("title")).toString() == name && map.value(QStringLiteral("id")).toInt() > 0)
+            return map.value(QStringLiteral("id")).toInt();
+        if (map.contains(QStringLiteral("children"))) {
+            const int nested = findMacroId(map.value(QStringLiteral("children")).toList(), name);
+            if (nested >= 0)
+                return nested;
+        }
+    }
+    return -1;
+}
+
+QQuickItem *visualChild(QQuickItem *item, const QString &name) {
+    if (!item)
+        return nullptr;
+    if (item->objectName() == name)
+        return item;
+    for (auto *child : item->childItems()) {
+        if (auto *found = visualChild(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
+QQuickItem *firstVisibleChildWithPrefix(QQuickItem *item, const QString &prefix, QQuickItem *viewport) {
+    if (!item || !item->isVisible())
+        return nullptr;
+    if (item->objectName().startsWith(prefix) && item->width() > 0 && item->height() > 0) {
+        const QPointF p = item->mapToItem(viewport, QPointF(0, 0));
+        if (p.y() >= 0 && p.y() + item->height() <= viewport->height())
+            return item;
+    }
+    for (auto *child : item->childItems()) {
+        if (auto *found = firstVisibleChildWithPrefix(child, prefix, viewport))
+            return found;
+    }
+    return nullptr;
+}
+
+QQuickWindow *findWindowByName(QQuickWindow *root, const QString &name) {
+    if (auto *child = root ? root->findChild<QQuickWindow *>(name) : nullptr)
+        return child;
+    for (auto *w : QGuiApplication::allWindows()) {
+        if (w && w->objectName() == name)
+            return qobject_cast<QQuickWindow *>(w);
+    }
+    return nullptr;
+}
+
+void sendWheelToWindow(QQuickWindow *window, QQuickItem *item, QPoint pixelDelta, QPoint angleDelta,
+                       Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    const QPointF center(item->width() * 0.5, item->height() * 0.5);
+    const QPointF scenePos = item->mapToScene(center);
+    const QPointF globalPos = window->mapToGlobal(scenePos.toPoint());
+    QWheelEvent ev(scenePos, globalPos, pixelDelta, angleDelta, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(window, &ev);
+    QCoreApplication::processEvents();
+}
+
+void sendWheelDirect(QQuickWindow *window, QQuickItem *item, QPoint pixelDelta, QPoint angleDelta,
+                     Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    const QPointF center(item->width() * 0.5, item->height() * 0.5);
+    const QPointF globalPos = window->mapToGlobal(item->mapToScene(center).toPoint());
+    QWheelEvent ev(center, globalPos, pixelDelta, angleDelta, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(item, &ev);
+    QCoreApplication::processEvents();
+}
+
+} // namespace
+
+int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
+    auto *document = contextObject<DocumentViewModel>(engine, "documentVM");
+    auto *grid = contextObject<SubtitleGridModel>(engine, "gridModel");
+    auto *undo = contextObject<UndoManager>(engine, "undoVM");
+    auto *pasteOver = contextObject<PasteOverViewModel>(engine, "pasteOverVM");
+    auto *video = contextObject<VideoViewModel>(engine, "videoVM");
+    auto *audio = contextObject<AudioViewModel>(engine, "audioVM");
+    auto *hotkeys = contextObject<HotkeyViewModel>(engine, "hotkeyVM");
+    auto *prefs = contextObject<PreferencesViewModel>(engine, "preferencesVM");
+    auto *automation = contextObject<aegisub_qt::automation::AutomationViewModel>(engine, "automationVM");
+    auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+    CHECK(document && grid && undo && pasteOver && video && audio && hotkeys && prefs && automation && mainWindow,
+          "missing required VMs or mainWindow");
+    CHECK(prefs->setOption(QStringLiteral("App/Auto/Load Linked Files"), 0), "cannot disable linked-file prompt");
+
+    QTemporaryDir tempDir;
+    CHECK(tempDir.isValid(), "cannot create temp dir");
+
+    // -------------------------------------------------------------------------
+    // Task 1: Paste Over with multi-selection containing the copied source row(s)
+    // -------------------------------------------------------------------------
+    const QString pasteAssPath = tempDir.filePath(QStringLiteral("paste_over.ass"));
+    const QByteArray pasteAss =
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1280\n"
+        "PlayResY: 720\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:01.00,0:00:02.00,StyleA,Actor1,10,10,10,EffA,LineOne\n"
+        "Dialogue: 1,0:00:03.00,0:00:04.00,StyleB,Actor2,20,20,20,EffB,LineTwo\n"
+        "Comment: 2,0:00:05.00,0:00:06.00,StyleC,Actor3,30,30,30,EffC,LineThree\n"
+        "Dialogue: 3,0:00:07.00,0:00:08.00,StyleD,Actor4,40,40,40,EffD,LineFour\n";
+    CHECK(writeTextFile(pasteAssPath, pasteAss), "cannot write paste_over.ass");
+    CHECK(document->openFile(QUrl::fromLocalFile(pasteAssPath)), "cannot open paste_over.ass");
+    CHECK(grid->lineCount() == 4, "expected 4 lines, got" << grid->lineCount());
+    const QStringList baseline = snapshotEntries(grid);
+
+    // Case 1A: Copy row 1 (line 2), select rows {0, 1, 2}, Paste Over partial fields
+    // (Start Time=2, Style=4, Effect=9, Text=10).
+    grid->selectSingle(1);
+    grid->copySelectedRows();
+    grid->selectSingle(0);
+    grid->toggleSelect(1);
+    grid->toggleSelect(2);
+    CHECK(pasteOver->prepare(), "pasteOver prepare failed for 1-to-3 selection");
+    pasteOver->selectNone();
+    pasteOver->setField(2, true);  // Start Time
+    pasteOver->setField(4, true);  // Style
+    pasteOver->setField(9, true);  // Effect
+    pasteOver->setField(10, true); // Text
+    CHECK(pasteOver->accept(), "pasteOver accept failed for 1-to-3 selection");
+
+    for (int row : {0, 1, 2}) {
+        const auto *d = grid->dialogueAt(row);
+        CHECK(d != nullptr, "null dialogue at row" << row);
+        CHECK(static_cast<int>(d->Start) == 3000, "row" << row << "Start mismatch:" << static_cast<int>(d->Start));
+        CHECK(d->Style == "StyleB", "row" << row << "Style mismatch:" << QString::fromStdString(d->Style));
+        CHECK(d->Effect == "EffB", "row" << row << "Effect mismatch:" << QString::fromStdString(d->Effect));
+        CHECK(d->Text == "LineTwo", "row" << row << "Text mismatch:" << QString::fromStdString(d->Text));
+    }
+    // Unchecked fields & unselected row 3 must remain intact.
+    CHECK(!grid->dialogueAt(0)->Comment && static_cast<int>(grid->dialogueAt(0)->End) == 2000 && grid->dialogueAt(0)->Actor == "Actor1",
+          "row 0 unchecked fields altered");
+    CHECK(grid->dialogueAt(2)->Comment && static_cast<int>(grid->dialogueAt(2)->End) == 6000 && grid->dialogueAt(2)->Actor == "Actor3",
+          "row 2 unchecked fields altered");
+    CHECK(QString::fromStdString(grid->dialogueAt(3)->GetEntryData()) == baseline[3],
+          "unselected row 3 altered");
+
+    // Single-step undo must restore exact baseline.
+    CHECK(undo->canUndo(), "undo not available after 1-to-3 paste over");
+    undo->undo();
+    CHECK(snapshotEntries(grid) == baseline && !undo->canUndo(), "single-step undo did not restore 1-to-3 paste over");
+
+    // Case 1B: Copy rows 0 & 1 (lines 1 & 2), select rows {0, 1, 2, 3}, Paste Over Effect & Text.
+    grid->selectSingle(0);
+    grid->toggleSelect(1);
+    grid->copySelectedRows();
+    grid->selectSingle(0);
+    grid->toggleSelect(1);
+    grid->toggleSelect(2);
+    grid->toggleSelect(3);
+    CHECK(pasteOver->prepare(), "pasteOver prepare failed for 2-to-4 selection");
+    pasteOver->selectNone();
+    pasteOver->setField(9, true);  // Effect
+    pasteOver->setField(10, true); // Text
+    CHECK(pasteOver->accept(), "pasteOver accept failed for 2-to-4 selection");
+
+    CHECK(grid->dialogueAt(0)->Effect == "EffA" && grid->dialogueAt(0)->Text == "LineOne", "row 0 2-to-4 paste mismatch");
+    CHECK(grid->dialogueAt(1)->Effect == "EffB" && grid->dialogueAt(1)->Text == "LineTwo", "row 1 2-to-4 paste mismatch");
+    CHECK(grid->dialogueAt(2)->Effect == "EffA" && grid->dialogueAt(2)->Text == "LineOne", "row 2 2-to-4 paste mismatch");
+    CHECK(grid->dialogueAt(3)->Effect == "EffB" && grid->dialogueAt(3)->Text == "LineTwo", "row 3 2-to-4 paste mismatch");
+    // Unchecked fields remain intact.
+    CHECK(grid->dialogueAt(2)->Comment && static_cast<int>(grid->dialogueAt(2)->Start) == 5000, "row 2 unchecked fields altered");
+    CHECK(!grid->dialogueAt(3)->Comment && static_cast<int>(grid->dialogueAt(3)->Start) == 7000, "row 3 unchecked fields altered");
+
+    CHECK(undo->canUndo(), "undo not available after 2-to-4 paste over");
+    undo->undo();
+    CHECK(snapshotEntries(grid) == baseline && !undo->canUndo(), "single-step undo did not restore 2-to-4 paste over");
+
+    // -------------------------------------------------------------------------
+    // Task 2: Snap to Keyframes Automation 4 Lua plugin
+    // -------------------------------------------------------------------------
+    automation->reloadAutoload();
+    const int snapMacroId = findMacroId(automation->menu(), QStringLiteral("Snap to Keyframes"));
+    CHECK(snapMacroId >= 0, "Snap to Keyframes macro was not autoloaded");
+
+    const QString snapAssPath = tempDir.filePath(QStringLiteral("snap_kf.ass"));
+    const QByteArray snapAss =
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1280\n"
+        "PlayResY: 720\n"
+        "\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n"
+        "\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:00.85,0:00:02.13,Default,,0,0,0,,WithinBoth\n"
+        "Dialogue: 0,0:00:00.78,0:00:02.14,Default,,0,0,0,,BoundaryStartOutsideEnd\n"
+        "Dialogue: 0,0:00:02.50,0:00:03.50,Default,,0,0,0,,OutsideBoth\n"
+        "Comment: 0,0:00:03.90,0:00:06.10,Default,,0,0,0,,CommentWithin\n"
+        "Dialogue: 0,0:00:03.90,0:00:04.03,Default,,0,0,0,,ShortStraddleProtection\n";
+    CHECK(writeTextFile(snapAssPath, snapAss), "cannot write snap_kf.ass");
+    CHECK(document->openFile(QUrl::fromLocalFile(snapAssPath)), "cannot open snap_kf.ass");
+    CHECK(grid->lineCount() == 5, "expected 5 lines, got" << grid->lineCount());
+    const QStringList snapBaseline = snapshotEntries(grid);
+
+    QSignalSpy dialogSpy(automation, &aegisub_qt::automation::AutomationViewModel::dialogRequested);
+    QSignalSpy finishSpy(automation, &aegisub_qt::automation::AutomationViewModel::operationFinished);
+    QSignalSpy errorSpy(automation, &aegisub_qt::automation::AutomationViewModel::executionError);
+
+    // Case 2A: No keyframes loaded -> friendly notice dialog, no edits.
+    video->closeVideo();
+    video->closeKeyframesFile();
+    video->closeTimecodesFile();
+    CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes without keyframes");
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing no-keyframes notice dialog");
+    const auto noticeReq = dialogSpy.takeFirst().at(0).toMap();
+    const auto noticeControls = noticeReq.value(QStringLiteral("controls")).toList();
+    CHECK(!noticeControls.isEmpty() &&
+          noticeControls.at(0).toMap().value(QStringLiteral("label")).toString().contains(QStringLiteral("No keyframes")),
+          "unexpected no-keyframes notice:" << noticeControls);
+    automation->completeDialog(QStringLiteral("OK"), {});
+    CHECK(QTest::qWaitFor([&] { return finishSpy.count() >= 1; }, 5000), "no-keyframes run did not finish");
+    CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "no-keyframes run errored");
+    CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "no-keyframes run modified document");
+
+    // Case 2B: Load 25fps dummy video + external keyframes (frames 25=1000ms, 50=2000ms, 100=4000ms, 150=6000ms).
+    const QString kfPath = tempDir.filePath(QStringLiteral("test_keyframes.txt"));
+    CHECK(writeTextFile(kfPath, "# keyframe format v1\nfps 0\n25\n50\n100\n150\n"), "cannot write keyframes file");
+    CHECK(video->openDummyVideo(640, 360, 25.0, 250), "cannot open 25fps dummy video");
+    CHECK(video->loadKeyframesFile(kfPath), "cannot load keyframes file");
+
+    CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes with video+keyframes");
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing Snap to Keyframes config dialog");
+    dialogSpy.clear();
+    automation->completeDialog(QStringLiteral("Snap"), {
+        {QStringLiteral("scope"), QStringLiteral("All lines")},
+        {QStringLiteral("skip_comments"), true},
+        {QStringLiteral("snap_start"), true},
+        {QStringLiteral("snap_end"), true},
+        {QStringLiteral("before_ms"), 200},
+        {QStringLiteral("after_ms"), 150},
+    });
+    CHECK(QTest::qWaitFor([&] { return finishSpy.count() >= 1; }, 5000), "Snap to Keyframes did not finish");
+    CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "Snap to Keyframes failed:" << errorSpy);
+
+    const int kf25 = video->timeAtFrameMs(25, false);
+    const int kf50 = video->timeAtFrameMs(50, false);
+    const int kf100 = video->timeAtFrameMs(100, false);
+    CHECK(kf25 == 980 && kf50 == 1980 && kf100 == 3980,
+          "unexpected 25fps vfr::START keyframe times:" << kf25 << kf50 << kf100);
+
+    // Row 0: 850..2130 -> 980..1980
+    CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == kf25 && static_cast<int>(grid->dialogueAt(0)->End) == kf50,
+          "row 0 snap mismatch:" << static_cast<int>(grid->dialogueAt(0)->Start) << static_cast<int>(grid->dialogueAt(0)->End));
+    // Row 1: 780..2140 -> 980..2140 (780 is exactly 200ms before 980; 2140 is 160ms > 150ms after 1980)
+    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == kf25 && static_cast<int>(grid->dialogueAt(1)->End) == 2140,
+          "row 1 snap mismatch:" << static_cast<int>(grid->dialogueAt(1)->Start) << static_cast<int>(grid->dialogueAt(1)->End));
+    // Row 2: 2500..3500 -> unchanged
+    CHECK(static_cast<int>(grid->dialogueAt(2)->Start) == 2500 && static_cast<int>(grid->dialogueAt(2)->End) == 3500,
+          "row 2 should stay unchanged");
+    // Row 3: comment 3900..6100 -> unchanged (skip_comments=true)
+    CHECK(static_cast<int>(grid->dialogueAt(3)->Start) == 3900 && static_cast<int>(grid->dialogueAt(3)->End) == 6100,
+          "row 3 comment should be skipped");
+    // Row 4: 3900..4030 straddling KF 3980 -> end snaps (50ms < 80ms), start kept to preserve start < end
+    CHECK(static_cast<int>(grid->dialogueAt(4)->Start) == 3900 && static_cast<int>(grid->dialogueAt(4)->End) == kf100,
+          "row 4 start<end protection mismatch:" << static_cast<int>(grid->dialogueAt(4)->Start)
+                                                 << static_cast<int>(grid->dialogueAt(4)->End));
+
+    // Single-step undo must restore exact baseline.
+    CHECK(undo->canUndo(), "undo not available after Snap to Keyframes");
+    undo->undo();
+    CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "single-step undo did not restore Snap to Keyframes");
+
+    // Case 2C: External timecodes + external keyframes WITHOUT video (verifies Qt Lua host parity).
+    const QString tcPath = tempDir.filePath(QStringLiteral("test_timecodes.txt"));
+    CHECK(writeTextFile(tcPath, "# timecode format v1\nAssume 25.0\n"), "cannot write timecodes file");
+    video->closeVideo();
+    CHECK(!video->hasVideo(), "video should be closed");
+    CHECK(video->loadTimecodesFile(tcPath), "cannot load external timecodes without video");
+    CHECK(video->loadKeyframesFile(kfPath), "cannot load external keyframes without video");
+
+    grid->selectSingle(0);
+    CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes with external timecodes+keyframes");
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing dialog in external-timecodes run");
+    dialogSpy.clear();
+    automation->completeDialog(QStringLiteral("Snap"), {
+        {QStringLiteral("scope"), QStringLiteral("Selected lines")},
+        {QStringLiteral("skip_comments"), true},
+        {QStringLiteral("snap_start"), true},
+        {QStringLiteral("snap_end"), true},
+        {QStringLiteral("before_ms"), 200},
+        {QStringLiteral("after_ms"), 150},
+    });
+    CHECK(QTest::qWaitFor([&] { return finishSpy.count() >= 1; }, 5000), "external-timecodes run did not finish");
+    CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "external-timecodes run failed:" << errorSpy);
+    CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == kf25 && static_cast<int>(grid->dialogueAt(0)->End) == kf50,
+          "row 0 external-timecodes snap mismatch");
+    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == 780 && static_cast<int>(grid->dialogueAt(1)->End) == 2140,
+          "unselected row 1 should remain unchanged in Selected lines mode");
+
+    undo->undo();
+    CHECK(snapshotEntries(grid) == snapBaseline, "undo failed after external-timecodes snap");
+
+    // Ensure any LuaDialog / progress popup exit transitions finish before UI wheel tests.
+    if (auto *luaDlg = mainWindow->findChild<QObject *>(QStringLiteral("luaDialog")))
+        QMetaObject::invokeMethod(luaDlg, "close");
+    if (auto *progDlg = mainWindow->findChild<QObject *>(QStringLiteral("automationProgressDialog")))
+        QMetaObject::invokeMethod(progDlg, "close");
+    QTest::qWait(250);
+    QCoreApplication::processEvents();
+
+    // -------------------------------------------------------------------------
+    // Task 3: AudioWaveformItem horizontal touchpad scroll & smooth micro-delta
+    // -------------------------------------------------------------------------
+    CHECK(audio->openDummyAudio(), "cannot open dummy audio");
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+    auto *waveform = qobject_cast<AudioWaveformItem *>(visualChild(mainWindow->contentItem(), QStringLiteral("audioWaveform")));
+    CHECK(waveform && waveform->isVisible() && waveform->width() > 50.0,
+          "audioWaveform missing or not laid out");
+    audio->zoomBy(4.0);
+    audio->scrollByMs(2000);
+    QCoreApplication::processEvents();
+    const int start0 = audio->viewStartMs();
+    CHECK(start0 > 0, "expected non-zero initial audio viewStartMs, got" << start0);
+
+    // Horizontal pixelDelta (negative x -> pan forward in time)
+    sendWheelDirect(mainWindow, waveform, QPoint(-40, 0), QPoint(0, 0));
+    const int startAfterRightPx = audio->viewStartMs();
+    CHECK(startAfterRightPx > start0,
+          "horizontal pixelDelta(-40,0) did not pan forward:" << start0 << "->" << startAfterRightPx);
+
+    // Horizontal pixelDelta back (positive x -> pan backward in time)
+    sendWheelDirect(mainWindow, waveform, QPoint(40, 0), QPoint(0, 0));
+    const int startAfterLeftPx = audio->viewStartMs();
+    CHECK(std::abs(startAfterLeftPx - start0) <= 2,
+          "horizontal pixelDelta(+40,0) did not return near start:" << start0 << "vs" << startAfterLeftPx);
+
+    // Horizontal angleDelta (pixelDelta null)
+    sendWheelDirect(mainWindow, waveform, QPoint(0, 0), QPoint(-120, 0));
+    const int startAfterAngleX = audio->viewStartMs();
+    CHECK(startAfterAngleX > startAfterLeftPx,
+          "horizontal angleDelta(-120,0) did not pan forward:" << startAfterLeftPx << "->" << startAfterAngleX);
+
+    // High-frequency tiny vertical pixelDelta must move smoothly, NOT jump by full coarse steps
+    const int beforeMicro = audio->viewStartMs();
+    for (int i = 0; i < 5; ++i)
+        sendWheelDirect(mainWindow, waveform, QPoint(0, -3), QPoint(0, -15));
+    const int microDeltaMs = audio->viewStartMs() - beforeMicro;
+    const int coarseStepMs = startAfterAngleX - startAfterLeftPx;
+    CHECK(microDeltaMs > 0 && microDeltaMs < coarseStepMs,
+          "micro pixelDelta.y jumped too far or did not move:" << microDeltaMs << "coarseStep:" << coarseStepMs);
+    audio->closeAudio();
+    QCoreApplication::processEvents();
+
+    // -------------------------------------------------------------------------
+    // Task 4: SubtitleGrid vertical touchpad (pixelDelta) and wheel (angleDelta)
+    // -------------------------------------------------------------------------
+    const QString longAssPath = tempDir.filePath(QStringLiteral("long_grid.ass"));
+    QByteArray longAss =
+        "[Script Info]\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1280\n"
+        "PlayResY: 720\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+    for (int i = 0; i < 60; ++i) {
+        longAss += QByteArray("Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Row ") + QByteArray::number(i + 1) + "\n";
+    }
+    CHECK(writeTextFile(longAssPath, longAss), "cannot write long_grid.ass");
+    CHECK(document->openFile(QUrl::fromLocalFile(longAssPath)), "cannot open long_grid.ass");
+    CHECK(QTest::qWaitForWindowExposed(mainWindow, 5000), "mainWindow not exposed");
+    auto *gridList = visualChild(mainWindow->contentItem(), QStringLiteral("subtitleGridList"));
+    CHECK(gridList && gridList->isVisible(), "subtitleGridList missing");
+    CHECK(QTest::qWaitFor([&] {
+        return !gridList->property("restoringScroll").toBool()
+            && gridList->property("contentHeight").toDouble() > gridList->height() + 100.0;
+    }, 3000), "subtitleGridList did not finish layout/restore");
+    gridList->setProperty("contentY", 0.0);
+    QTest::qWait(20);
+    QCoreApplication::processEvents();
+
+    // Touchpad pixelDelta: 1:1 pixel tracking (pixelDelta takes priority over angleDelta)
+    sendWheelToWindow(mainWindow, gridList, QPoint(0, -45), QPoint(0, -60));
+    const double yAfterPx = gridList->property("contentY").toDouble();
+    CHECK(std::abs(yAfterPx - 45.0) <= 1.5,
+          "SubtitleGrid pixelDelta(-45) expected contentY ~45, got" << yAfterPx);
+
+    // Mouse angleDelta: ~3 rows per 120-unit notch
+    sendWheelToWindow(mainWindow, gridList, QPoint(0, 0), QPoint(0, -120));
+    const double yAfterAngle = gridList->property("contentY").toDouble();
+    const double deltaAngleY = yAfterAngle - yAfterPx;
+    CHECK(deltaAngleY >= 40.0 && deltaAngleY <= 150.0,
+          "SubtitleGrid angleDelta(-120) produced unexpected scroll delta:" << deltaAngleY);
+
+    // Scroll back up with pixelDelta
+    sendWheelToWindow(mainWindow, gridList, QPoint(0, 45), QPoint(0, 60));
+    const double yAfterUp = gridList->property("contentY").toDouble();
+    CHECK(std::abs((yAfterAngle - yAfterUp) - 45.0) <= 1.5,
+          "SubtitleGrid upward pixelDelta(+45) mismatch:" << yAfterAngle << "->" << yAfterUp);
+
+    // -------------------------------------------------------------------------
+    // Task 5: Preferences Hotkeys page — no jump on record & preserve contentY
+    // -------------------------------------------------------------------------
+    prefs->setPreferencePage(9); // Hotkeys page
+    CHECK(hotkeys->dispatch(QStringLiteral("app/options")), "cannot dispatch app/options");
+    auto *prefsWindow = mainWindow->property("preferencesWindow").value<QQuickWindow *>();
+    CHECK(prefsWindow && QTest::qWaitForWindowExposed(prefsWindow, 5000),
+          "preferencesWindow did not open");
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+
+    auto *hotkeyList = visualChild(prefsWindow->contentItem(), QStringLiteral("hotkeyList"));
+    CHECK(hotkeyList && hotkeyList->isVisible(), "hotkeyList missing in PreferencesWindow");
+    const double maxHotkeyY = std::max(0.0, hotkeyList->property("contentHeight").toDouble() - hotkeyList->height());
+    CHECK(maxHotkeyY > 200.0, "hotkeyList is not tall enough to test mid-list scroll:" << maxHotkeyY);
+
+    const double targetScrollY = std::min(maxHotkeyY * 0.5, 420.0);
+    hotkeyList->setProperty("contentY", targetScrollY);
+    QTest::qWait(60);
+    QCoreApplication::processEvents();
+    const double scrollBefore = hotkeyList->property("contentY").toDouble();
+    CHECK(scrollBefore >= 150.0, "hotkeyList did not scroll to target position:" << scrollBefore);
+
+    auto *editBtn = firstVisibleChildWithPrefix(hotkeyList, QStringLiteral("hotkeyEdit/"), hotkeyList);
+    CHECK(editBtn != nullptr, "no visible hotkeyEdit button in scrolled viewport");
+    const QString editBtnName = editBtn->objectName();
+    const QPointF listPosBefore = hotkeyList->mapToScene(QPointF(0, 0));
+    const QPointF btnPosBefore = editBtn->mapToScene(QPointF(0, 0));
+    const QSizeF btnSizeBefore(editBtn->width(), editBtn->height());
+
+    // Enter recording mode by clicking the shortcut button
+    CHECK(QMetaObject::invokeMethod(editBtn, "clicked"), "could not click hotkeyEdit button");
+    QTest::qWait(40);
+    QCoreApplication::processEvents();
+    CHECK(hotkeys->recording(), "hotkeyVM did not enter recording mode");
+
+    const QPointF listPosDuring = hotkeyList->mapToScene(QPointF(0, 0));
+    const QPointF btnPosDuring = editBtn->mapToScene(QPointF(0, 0));
+    const QSizeF btnSizeDuring(editBtn->width(), editBtn->height());
+    CHECK(std::abs(listPosDuring.y() - listPosBefore.y()) <= 0.5,
+          "hotkeyList jumped vertically on recording start:" << listPosBefore.y() << "->" << listPosDuring.y());
+    CHECK(std::abs(btnPosDuring.y() - btnPosBefore.y()) <= 0.5 &&
+          std::abs(btnSizeDuring.width() - btnSizeBefore.width()) <= 0.5 &&
+          std::abs(btnSizeDuring.height() - btnSizeBefore.height()) <= 0.5,
+          "hotkey button jumped or resized on recording start");
+
+    // Press a key combination to complete rebinding
+    QTest::keyClick(prefsWindow, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier);
+    QTest::qWait(60);
+    QCoreApplication::processEvents();
+    CHECK(!hotkeys->recording(), "hotkeyVM did not exit recording mode after key press");
+
+    const double scrollAfter = hotkeyList->property("contentY").toDouble();
+    CHECK(std::abs(scrollAfter - scrollBefore) <= 2.0,
+          "hotkeyList reset/jumped scroll position after rebind:" << scrollBefore << "->" << scrollAfter);
+
+    // Verify the button still exists at the same name and restore defaults cleanly
+    CHECK(visualChild(hotkeyList, editBtnName) != nullptr, "rebound hotkey button disappeared");
+    hotkeys->restoreDefaults();
+    prefsWindow->close();
+    QCoreApplication::processEvents();
+
+    qInfo() << "Stage 43 integration test passed";
+    return 0;
+}
