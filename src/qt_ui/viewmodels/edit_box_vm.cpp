@@ -22,7 +22,10 @@
 #include <libaegisub/format.h>
 #include <libaegisub/vfr.h>
 
+#include <QClipboard>
 #include <QColor>
+#include <QGuiApplication>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <boost/algorithm/string/trim.hpp>
@@ -1450,4 +1453,30 @@ QVariantMap EditBoxViewModel::calltipAt(const QString &text, int cursorPosition)
 
 QString EditBoxViewModel::normalizeTimeText(const QString &value) const {
     return toQString(agi::Time(toStdString(value)).GetAssFormatted());
+}
+
+QString EditBoxViewModel::parsePasteTime(const QString &raw) const {
+    const QString text = raw.trimmed();
+    if (text.isEmpty())
+        return {};
+    static const QRegularExpression pattern(
+        QStringLiteral("^[0-9]+(?::[0-9]+){0,2}(?:[.,][0-9]+)?$"));
+    if (!pattern.match(text).hasMatch())
+        return {};
+    try {
+        return toQString(agi::Time(toStdString(text)).GetAssFormatted());
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+QString EditBoxViewModel::clipboardText() const {
+    if (QClipboard *cb = QGuiApplication::clipboard())
+        return cb->text();
+    return {};
+}
+
+void EditBoxViewModel::setClipboardText(const QString &text) const {
+    if (QClipboard *cb = QGuiApplication::clipboard())
+        cb->setText(text);
 }

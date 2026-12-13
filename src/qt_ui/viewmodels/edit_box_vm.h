@@ -167,6 +167,9 @@ public:
     Q_INVOKABLE void commitAndNextLine();
     Q_INVOKABLE QVariantMap calltipAt(const QString &text, int cursorPosition) const;
     Q_INVOKABLE QString normalizeTimeText(const QString &value) const;
+    Q_INVOKABLE QString parsePasteTime(const QString &raw) const;
+    Q_INVOKABLE QString clipboardText() const;
+    Q_INVOKABLE void setClipboardText(const QString &text) const;
     bool callTipsEnabled() const { return call_tips_enabled_; }
     bool timeEditOverwrite() const { return time_edit_overwrite_; }
 

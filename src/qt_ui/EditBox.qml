@@ -187,51 +187,6 @@ Rectangle {
             + escapeHtml(t.substring(e))
     }
 
-    function handleTimeKeyPress(field, event, setter) {
-        if (!editBoxVM.timeEditOverwrite || editBoxVM.byFrame) return
-        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-        if (event.key === Qt.Key_Backspace) {
-            field.cursorPosition = Math.max(0, field.cursorPosition - 1)
-            event.accepted = true
-            return
-        }
-        if (event.key === Qt.Key_Delete) {
-            event.accepted = true
-            return
-        }
-        const ch = event.text || ""
-        if (ch === ":" || ch === ";" || ch === "." || ch === ",") {
-            const pos = field.cursorPosition
-            if (pos < field.text.length) {
-                const cur = field.text[pos]
-                if (cur === ":" || cur === "." || cur === ",")
-                    field.cursorPosition = pos + 1
-            }
-            event.accepted = true
-            return
-        }
-        if (ch.length === 1 && ch >= "0" && ch <= "9") {
-            let pos = field.selectionStart !== field.selectionEnd ? field.selectionStart : field.cursorPosition
-            if (pos >= field.text.length) {
-                event.accepted = true
-                return
-            }
-            const cur = field.text[pos]
-            if (cur === ":" || cur === "." || cur === ",")
-                ++pos
-            if (pos >= field.text.length) {
-                event.accepted = true
-                return
-            }
-            const replaced = field.text.substring(0, pos) + ch + field.text.substring(pos + 1)
-            const normalized = editBoxVM.normalizeTimeText(replaced)
-            field.text = normalized
-            setter(normalized)
-            field.cursorPosition = Math.min(pos + 1, normalized.length)
-            event.accepted = true
-        }
-    }
-
     // Shift+Enter: insert a literal ASS hard line break ("\N" in the file).
     function insertLineBreak() {
         const start = textArea.selectionStart
@@ -403,7 +358,7 @@ Rectangle {
                 color: themeVM.onSurfaceVariant
             }
 
-            TextField {
+            TimeEditField {
                 id: startField
                 objectName: "editBoxStartField"
                 Layout.preferredWidth: editBox.timeFieldWidth
@@ -418,8 +373,9 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
-                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(startField, event, function(v) { editBoxVM.startTime = v }) }
-                onTextEdited: editBoxVM.startTime = text
+                byFrame: editBoxVM.byFrame
+                timeOverwriteMode: editBoxVM.timeEditOverwrite
+                onTimeEdited: function(v) { editBoxVM.startTime = v }
                 onEditingFinished: loadSelection()
             }
 
@@ -429,7 +385,7 @@ Rectangle {
                 color: themeVM.onSurfaceVariant
             }
 
-            TextField {
+            TimeEditField {
                 id: endField
                 objectName: "editBoxEndField"
                 Layout.preferredWidth: editBox.timeFieldWidth
@@ -444,8 +400,9 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
-                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(endField, event, function(v) { editBoxVM.endTime = v }) }
-                onTextEdited: editBoxVM.endTime = text
+                byFrame: editBoxVM.byFrame
+                timeOverwriteMode: editBoxVM.timeEditOverwrite
+                onTimeEdited: function(v) { editBoxVM.endTime = v }
                 onEditingFinished: loadSelection()
             }
 
@@ -455,7 +412,7 @@ Rectangle {
                 color: themeVM.onSurfaceVariant
             }
 
-            TextField {
+            TimeEditField {
                 id: durationField
                 objectName: "editBoxDurationField"
                 Layout.preferredWidth: editBox.timeFieldWidth
@@ -470,8 +427,9 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
-                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(durationField, event, function(v) { editBoxVM.duration = v }) }
-                onTextEdited: editBoxVM.duration = text
+                byFrame: editBoxVM.byFrame
+                timeOverwriteMode: editBoxVM.timeEditOverwrite
+                onTimeEdited: function(v) { editBoxVM.duration = v }
                 onEditingFinished: loadSelection()
             }
 

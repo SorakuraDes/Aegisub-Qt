@@ -1,5 +1,8 @@
 #pragma once
 
+// agi::signal has a member named `slots`; include before any Qt header.
+#include <libaegisub/signal.h>
+
 #include <QObject>
 #include <QString>
 
@@ -23,6 +26,10 @@ class ShiftTimesViewModel final : public QObject {
     Q_PROPERTY(bool framesAvailable READ framesAvailable NOTIFY framesAvailableChanged)
     /// "h:mm:ss.cs" amount to shift by when byFrames is false.
     Q_PROPERTY(QString shiftTime READ shiftTime WRITE setShiftTime NOTIFY shiftTimeChanged)
+    /// Parsed shift time in milliseconds, or -1 if shiftTime is invalid.
+    Q_PROPERTY(int shiftTimeMs READ shiftTimeMs NOTIFY shiftTimeChanged)
+    /// Mirrors Subtitle/Time Edit/Insert Mode (true = overwrite mode).
+    Q_PROPERTY(bool timeEditOverwrite READ timeEditOverwrite NOTIFY timeEditOverwriteChanged)
     /// Frame count to shift by when byFrames is true.
     Q_PROPERTY(int shiftFrames READ shiftFrames WRITE setShiftFrames NOTIFY shiftFramesChanged)
     /// false = forward (subtitles appear later), true = backward (earlier).
@@ -44,6 +51,13 @@ public:
 
     QString shiftTime() const;
     void setShiftTime(const QString &value);
+    int shiftTimeMs() const;
+    bool timeEditOverwrite() const { return time_edit_overwrite_; }
+
+    Q_INVOKABLE QString normalizeTimeText(const QString &value) const;
+    Q_INVOKABLE QString parsePasteTime(const QString &raw) const;
+    Q_INVOKABLE QString clipboardText() const;
+    Q_INVOKABLE void setClipboardText(const QString &text) const;
 
     int shiftFrames() const;
     void setShiftFrames(int value);
@@ -69,6 +83,7 @@ signals:
     void byFramesChanged();
     void framesAvailableChanged();
     void shiftTimeChanged();
+    void timeEditOverwriteChanged();
     void shiftFramesChanged();
     void backwardChanged();
     void affectScopeChanged();
@@ -93,4 +108,6 @@ private:
     int affect_scope_ = 0;
     int time_target_ = 0;
     QString status_;
+    bool time_edit_overwrite_ = true;
+    agi::signal::Connection time_insert_connection_;
 };

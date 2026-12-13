@@ -36,6 +36,7 @@
     <file>FontFamilyComboBox.qml</file>
     <file>StyleSelectionList.qml</file>
     <file>ShiftTimesDialog.qml</file>
+    <file>TimeEditField.qml</file>
     <file>KanjiTimerDialog.qml</file>
     <file>SelectLinesDialog.qml</file>
     <file>PasteOverDialog.qml</file>

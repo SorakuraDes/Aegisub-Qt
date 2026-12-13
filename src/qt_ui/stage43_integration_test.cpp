@@ -6,6 +6,7 @@
 #include "viewmodels/hotkey_vm.h"
 #include "viewmodels/paste_over_vm.h"
 #include "viewmodels/preferences_vm.h"
+#include "viewmodels/shift_times_vm.h"
 #include "viewmodels/subtitle_grid_model.h"
 #include "viewmodels/undo_manager.h"
 #include "viewmodels/video_vm.h"
@@ -14,12 +15,15 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFontDatabase>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMetaObject>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -726,6 +730,356 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(visualChild(hotkeyList, editBtnName) != nullptr, "rebound hotkey button disappeared");
     hotkeys->restoreDefaults();
     prefsWindow->close();
+    QCoreApplication::processEvents();
+
+    // -------------------------------------------------------------------------
+    // Task 6: ShiftTimesDialog masked TimeEdit behavior (overwrite, Backspace/Delete,
+    // paste normalization, Insert Mode preference, frames mode toggle)
+    // -------------------------------------------------------------------------
+    auto *shiftVM = contextObject<ShiftTimesViewModel>(engine, "shiftTimesVM");
+    CHECK(shiftVM != nullptr, "missing shiftTimesVM");
+    CHECK(prefs->setOption(QStringLiteral("Subtitle/Time Edit/Insert Mode"), true),
+          "cannot enable time edit overwrite mode");
+    shiftVM->setByFrames(false);
+    shiftVM->setBackward(false);
+    shiftVM->setAffectScope(0);
+    shiftVM->setTimeTarget(0);
+    shiftVM->setShiftTime(QStringLiteral("0:00:00.00"));
+    QCoreApplication::processEvents();
+    CHECK(shiftVM->timeEditOverwrite(), "shiftTimesVM.timeEditOverwrite should be true");
+
+    CHECK(QMetaObject::invokeMethod(mainWindow, "openShiftTimes"), "cannot open ShiftTimesDialog");
+    auto *shiftWindow = qobject_cast<QQuickWindow *>(mainWindow->property("shiftTimesWindow").value<QObject *>());
+    CHECK(shiftWindow && QTest::qWaitForWindowExposed(shiftWindow, 5000),
+          "ShiftTimesDialog did not expose");
+    QTest::qWait(40);
+    QCoreApplication::processEvents();
+
+    auto *shiftTimeField = visualChild(shiftWindow->contentItem(), QStringLiteral("shiftTimeField"));
+    CHECK(shiftTimeField != nullptr, "shiftTimeField missing in ShiftTimesDialog");
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:00:00.00"),
+          "unexpected initial shiftTimeField text:" << shiftTimeField->property("text"));
+
+    auto sendKeyToItem = [](QQuickItem *target, Qt::Key key, const QString &text = QString(),
+                            Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QKeyEvent press(QEvent::KeyPress, key, mods, text);
+        QCoreApplication::sendEvent(target, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, mods, text);
+        QCoreApplication::sendEvent(target, &release);
+        QCoreApplication::processEvents();
+    };
+
+    // Select all and type pure digits "0031416" without typing ':' or '.'
+    shiftTimeField->forceActiveFocus();
+    QMetaObject::invokeMethod(shiftTimeField, "selectAll");
+    QCoreApplication::processEvents();
+    const QString digitSeq = QStringLiteral("0031416");
+    for (int i = 0; i < digitSeq.size(); ++i) {
+        const QChar ch = digitSeq.at(i);
+        sendKeyToItem(shiftTimeField, static_cast<Qt::Key>(Qt::Key_0 + (ch.unicode() - u'0')), QString(ch));
+        const QString cur = shiftTimeField->property("text").toString();
+        CHECK(cur.count(u':') == 2 && cur.count(u'.') == 1,
+              "separators lost while typing digit" << i << cur);
+    }
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16"),
+          "continuous digit overwrite did not produce 0:03:14.16:" << shiftTimeField->property("text"));
+    CHECK(shiftVM->shiftTime() == QStringLiteral("0:03:14.16") && shiftVM->shiftTimeMs() == 194160,
+          "shiftTimesVM mismatch after digit typing:" << shiftVM->shiftTime() << shiftVM->shiftTimeMs());
+
+    // Backspace / Delete / non-digit printable chars preserve ':' and '.'
+    shiftTimeField->setProperty("cursorPosition", 5);
+    sendKeyToItem(shiftTimeField, Qt::Key_Backspace);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16")
+              && shiftTimeField->property("cursorPosition").toInt() == 4,
+          "overwrite Backspace altered text or cursor:"
+              << shiftTimeField->property("text") << shiftTimeField->property("cursorPosition"));
+    sendKeyToItem(shiftTimeField, Qt::Key_Delete);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16"),
+          "overwrite Delete modified text:" << shiftTimeField->property("text"));
+    sendKeyToItem(shiftTimeField, Qt::Key_X, QStringLiteral("x"));
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16"),
+          "invalid printable char corrupted TimeEdit:" << shiftTimeField->property("text"));
+    QMetaObject::invokeMethod(shiftTimeField, "selectAll");
+    sendKeyToItem(shiftTimeField, Qt::Key_Backspace);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16"),
+          "selectAll + Backspace deleted separators:" << shiftTimeField->property("text"));
+
+    // Direct paste of padded and SRT-style timestamps normalizes cleanly; invalid text is rejected
+    shiftTimeField->setProperty("cursorPosition", 3);
+    QGuiApplication::clipboard()->setText(QStringLiteral("00:05:23.45"));
+    sendKeyToItem(shiftTimeField, Qt::Key_V, QString(), Qt::ControlModifier);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:05:23.45")
+              && shiftVM->shiftTimeMs() == 323450,
+          "Ctrl+V padded time failed:" << shiftTimeField->property("text") << shiftVM->shiftTimeMs());
+
+    QGuiApplication::clipboard()->setText(QStringLiteral("  0:03:14,16  "));
+    sendKeyToItem(shiftTimeField, Qt::Key_Insert, QString(), Qt::ShiftModifier);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16")
+              && shiftVM->shiftTimeMs() == 194160,
+          "Shift+Insert SRT time failed:" << shiftTimeField->property("text") << shiftVM->shiftTimeMs());
+
+    QGuiApplication::clipboard()->setText(QStringLiteral("not-a-timestamp"));
+    sendKeyToItem(shiftTimeField, Qt::Key_V, QString(), Qt::ControlModifier);
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:03:14.16")
+              && shiftVM->shiftTimeMs() == 194160,
+          "invalid clipboard paste corrupted TimeEdit:" << shiftTimeField->property("text"));
+
+    // Applying the shift advances subtitle timestamps by exactly 194160 ms, reversible in one undo
+    CHECK(grid->lineCount() > 0 && grid->dialogueAt(0) != nullptr, "expected dialogue rows for shift");
+    const int origStart0 = static_cast<int>(grid->dialogueAt(0)->Start);
+    const int origEnd0 = static_cast<int>(grid->dialogueAt(0)->End);
+    CHECK(shiftVM->applyShift() == grid->lineCount(), "applyShift did not shift all rows");
+    CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == origStart0 + 194160
+              && static_cast<int>(grid->dialogueAt(0)->End) == origEnd0 + 194160,
+          "shifted row 0 time mismatch:" << static_cast<int>(grid->dialogueAt(0)->Start)
+                                         << static_cast<int>(grid->dialogueAt(0)->End));
+    undo->undo();
+    QCoreApplication::processEvents();
+    CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == origStart0
+              && static_cast<int>(grid->dialogueAt(0)->End) == origEnd0,
+          "undo did not restore shifted row 0");
+
+    // External backfill (e.g. history recall) and Frames mode toggle keep time intact
+    shiftWindow->contentItem()->forceActiveFocus();
+    QCoreApplication::processEvents();
+    shiftVM->setShiftTime(QStringLiteral("0:01:02.03"));
+    QCoreApplication::processEvents();
+    CHECK(shiftTimeField->property("text").toString() == QStringLiteral("0:01:02.03")
+              && shiftVM->shiftTimeMs() == 62030,
+          "external shiftTime backfill did not sync field:" << shiftTimeField->property("text"));
+    if (shiftVM->framesAvailable()) {
+        shiftVM->setByFrames(true);
+        QCoreApplication::processEvents();
+        CHECK(!shiftTimeField->isEnabled(), "shiftTimeField should be disabled in Frames mode");
+        shiftVM->setByFrames(false);
+        QCoreApplication::processEvents();
+        CHECK(shiftTimeField->isEnabled()
+                  && shiftTimeField->property("text").toString() == QStringLiteral("0:01:02.03"),
+              "toggling Frames mode lost shiftTime:" << shiftTimeField->property("text"));
+    }
+
+    // Turning Subtitle/Time Edit/Insert Mode off restores normal insert/backspace editing
+    CHECK(prefs->setOption(QStringLiteral("Subtitle/Time Edit/Insert Mode"), false),
+          "cannot disable time edit overwrite mode");
+    QCoreApplication::processEvents();
+    CHECK(!shiftVM->timeEditOverwrite(), "shiftTimesVM.timeEditOverwrite did not follow pref=false");
+    shiftTimeField->forceActiveFocus();
+    shiftTimeField->setProperty("cursorPosition", shiftTimeField->property("text").toString().size());
+    sendKeyToItem(shiftTimeField, Qt::Key_Backspace);
+    CHECK(shiftTimeField->property("text").toString().size() == 9,
+          "insert mode Backspace did not delete character:" << shiftTimeField->property("text"));
+    CHECK(prefs->setOption(QStringLiteral("Subtitle/Time Edit/Insert Mode"), true),
+          "cannot restore time edit overwrite mode");
+    shiftWindow->close();
+    QCoreApplication::processEvents();
+
+    // -------------------------------------------------------------------------
+    // Task 7: FontFamilyComboBox prefix/substring matching and popup ListView scrolling
+    // -------------------------------------------------------------------------
+    CHECK(QMetaObject::invokeMethod(mainWindow, "openStyles"), "cannot open StylesWindow");
+    auto *stylesWindow = qobject_cast<QQuickWindow *>(mainWindow->property("stylesWindow").value<QObject *>());
+    CHECK(stylesWindow && QTest::qWaitForWindowExposed(stylesWindow, 5000),
+          "StylesWindow did not expose");
+    QTest::qWait(60);
+    QCoreApplication::processEvents();
+
+    auto *fontCombo = visualChild(stylesWindow->contentItem(), QStringLiteral("stylesFontCombo"));
+    CHECK(fontCombo != nullptr, "stylesFontCombo missing in StylesWindow");
+    auto *fontEditor = qobject_cast<QQuickItem *>(fontCombo->property("contentItem").value<QObject *>());
+    auto *fontIndicator = qobject_cast<QQuickItem *>(fontCombo->property("indicator").value<QObject *>());
+    auto *fontPopup = fontCombo->property("popup").value<QObject *>();
+    auto *fontList = fontPopup ? qobject_cast<QQuickItem *>(fontPopup->property("contentItem").value<QObject *>()) : nullptr;
+    CHECK(fontEditor && fontIndicator && fontPopup && fontList && fontList->inherits("QQuickListView"),
+          "FontFamilyComboBox internals missing");
+
+    const QStringList families = prefs->installedFontFamilies();
+    CHECK(families.size() > 16, "need >16 installed font families to verify scrolling:" << families.size());
+
+    auto findExpectedMatch = [&](const QString &query) {
+        const QString trimmed = query.trimmed();
+        for (int i = 0; i < families.size(); ++i) {
+            if (families.at(i).startsWith(trimmed, Qt::CaseInsensitive))
+                return i;
+        }
+        for (int i = 0; i < families.size(); ++i) {
+            if (families.at(i).contains(trimmed, Qt::CaseInsensitive))
+                return i;
+        }
+        return -1;
+    };
+
+    // Pick a font in the latter third whose lowercase prefix first matches well past index 10.
+    int lateMatchIdx = -1;
+    QString latePrefix;
+    for (int i = families.size() - 3; i >= families.size() / 2; --i) {
+        const QString &fam = families.at(i);
+        if (fam.size() < 4)
+            continue;
+        const QString candidate = fam.left(std::min<qsizetype>(5, fam.size())).toLower();
+        const int matched = findExpectedMatch(candidate);
+        if (matched >= 12) {
+            lateMatchIdx = matched;
+            latePrefix = candidate;
+            break;
+        }
+    }
+    CHECK(lateMatchIdx >= 12 && !latePrefix.isEmpty(), "could not find late font prefix candidate");
+
+    auto evalQml = [](QObject *scope, const QString &expr) {
+        QQmlExpression e(qmlContext(scope), scope, expr);
+        return e.evaluate();
+    };
+
+    // Set partial prefix while popup is closed (preserving exact user prefix), then click indicator to open.
+    fontEditor->forceActiveFocus();
+    fontCombo->setProperty("editText", latePrefix);
+    QCoreApplication::processEvents();
+    CHECK(fontCombo->property("editText").toString() == latePrefix,
+          "setting prefix did not populate editText:" << fontCombo->property("editText"));
+
+    const QPoint indicatorCenter = fontIndicator->mapToScene(
+        QPointF(fontIndicator->width() * 0.5, fontIndicator->height() * 0.5)).toPoint();
+    QTest::mouseClick(stylesWindow, Qt::LeftButton, Qt::NoModifier, indicatorCenter);
+    CHECK(QTest::qWaitFor([&] { return fontPopup->property("opened").toBool(); }, 2000),
+          "FontFamilyComboBox popup did not open on indicator click");
+    QCoreApplication::processEvents();
+
+    CHECK(fontCombo->property("editText").toString() == latePrefix,
+          "opening popup overwrote user prefix:" << fontCombo->property("editText"));
+    CHECK(fontCombo->property("activeHighlightIndex").toInt() == lateMatchIdx
+              && fontList->property("currentIndex").toInt() == lateMatchIdx,
+          "popup did not highlight late match:" << lateMatchIdx
+              << "active:" << fontCombo->property("activeHighlightIndex")
+              << "listCurrent:" << fontList->property("currentIndex"));
+    const double lateContentY = fontList->property("contentY").toDouble();
+    CHECK(lateContentY > 0.0,
+          "FontFamilyComboBox ListView did not scroll down to late match:" << lateContentY);
+    QQuickItem *lateDelegate = nullptr;
+    CHECK(QTest::qWaitFor([&] {
+        lateDelegate = qobject_cast<QQuickItem *>(
+            evalQml(fontCombo, QStringLiteral("popup.contentItem.itemAtIndex(%1)").arg(lateMatchIdx)).value<QObject *>());
+        return lateDelegate && lateDelegate->isVisible() && lateDelegate->property("highlighted").toBool();
+    }, 1500), "matched late delegate not visible or not highlighted");
+    const double delTop = lateDelegate->y();
+    const double delBottom = delTop + lateDelegate->height();
+    CHECK(delTop >= lateContentY - 1.0 && delBottom <= lateContentY + fontList->height() + 1.0,
+          "matched delegate outside viewport:" << delTop << delBottom << lateContentY << fontList->height());
+
+    // Live typing while popup is already open follows along to a different font and arrow keys continue naturally.
+    int midMatchIdx = -1;
+    QString midPrefix;
+    for (int i = families.size() / 3; i < families.size() * 2 / 3; ++i) {
+        const QString &fam = families.at(i);
+        if (fam.size() < 4)
+            continue;
+        const QString candidate = fam.left(std::min<qsizetype>(5, fam.size())).toLower();
+        const int matched = findExpectedMatch(candidate);
+        if (matched >= 10 && matched + 1 < families.size() && std::abs(matched - lateMatchIdx) >= 10) {
+            midMatchIdx = matched;
+            midPrefix = candidate;
+            break;
+        }
+    }
+    CHECK(midMatchIdx >= 10 && !midPrefix.isEmpty(), "could not find distinct mid font prefix candidate");
+    fontCombo->setProperty("editText", midPrefix);
+    QCoreApplication::processEvents();
+    CHECK(fontCombo->property("editText").toString() == midPrefix,
+          "live typing while open overwrote editText:" << fontCombo->property("editText"));
+    CHECK(fontCombo->property("activeHighlightIndex").toInt() == midMatchIdx
+              && fontList->property("currentIndex").toInt() == midMatchIdx
+              && fontList->property("contentY").toDouble() > 0.0,
+          "live typing while open did not reposition list:" << midMatchIdx
+              << fontCombo->property("activeHighlightIndex") << fontList->property("contentY"));
+    QTest::keyClick(stylesWindow, Qt::Key_Down);
+    QCoreApplication::processEvents();
+    CHECK(fontCombo->property("activeHighlightIndex").toInt() == midMatchIdx + 1,
+          "Key_Down after live match did not advance from matched index:"
+              << fontCombo->property("activeHighlightIndex") << "expected:" << (midMatchIdx + 1));
+
+    // Close popup and verify both Alt+Down and plain Down open scrolled to the matched late font.
+    QTest::keyClick(stylesWindow, Qt::Key_Escape);
+    CHECK(QTest::qWaitFor([&] { return !fontPopup->property("visible").toBool(); }, 1500),
+          "FontFamilyComboBox popup did not close on Escape");
+    fontEditor->forceActiveFocus();
+    fontCombo->setProperty("editText", latePrefix);
+    QCoreApplication::processEvents();
+    QTest::keyClick(stylesWindow, Qt::Key_Down, Qt::AltModifier);
+    CHECK(QTest::qWaitFor([&] { return fontPopup->property("opened").toBool(); }, 2000),
+          "Alt+Down did not open FontFamilyComboBox popup");
+    QCoreApplication::processEvents();
+    CHECK(fontCombo->property("editText").toString() == latePrefix
+              && fontCombo->property("activeHighlightIndex").toInt() == lateMatchIdx
+              && fontList->property("contentY").toDouble() > 0.0,
+          "Alt+Down did not jump to matched late font:"
+              << fontCombo->property("activeHighlightIndex") << fontList->property("contentY"));
+    QTest::keyClick(stylesWindow, Qt::Key_Escape);
+    CHECK(QTest::qWaitFor([&] { return !fontPopup->property("visible").toBool(); }, 1500),
+          "FontFamilyComboBox popup did not close after Alt+Down");
+
+    // Plain Down from closed state also opens scrolled to a substring match (non-prefix fallback).
+    int subMatchIdx = -1;
+    QString subQuery;
+    for (int i = families.size() - 2; i >= 12; --i) {
+        const QString &fam = families.at(i);
+        if (fam.size() < 7)
+            continue;
+        const QString candidate = fam.mid(3, 4).toLower();
+        if (candidate.trimmed().size() < 3)
+            continue;
+        bool anyPrefix = false;
+        for (const QString &f : families) {
+            if (f.startsWith(candidate, Qt::CaseInsensitive)) {
+                anyPrefix = true;
+                break;
+            }
+        }
+        if (anyPrefix)
+            continue;
+        const int matched = findExpectedMatch(candidate);
+        if (matched >= 10) {
+            subMatchIdx = matched;
+            subQuery = candidate;
+            break;
+        }
+    }
+    if (subMatchIdx >= 10) {
+        fontEditor->forceActiveFocus();
+        fontCombo->setProperty("editText", subQuery);
+        QCoreApplication::processEvents();
+        QTest::keyClick(stylesWindow, Qt::Key_Down);
+        CHECK(QTest::qWaitFor([&] { return fontPopup->property("opened").toBool(); }, 2000),
+              "Down key did not open FontFamilyComboBox popup");
+        QCoreApplication::processEvents();
+        CHECK(fontCombo->property("editText").toString() == subQuery
+                  && fontCombo->property("activeHighlightIndex").toInt() == subMatchIdx
+                  && fontList->property("contentY").toDouble() > 0.0,
+              "Down key substring fallback mismatch:"
+                  << subQuery << subMatchIdx << fontCombo->property("activeHighlightIndex")
+                  << fontList->property("contentY"));
+        QTest::keyClick(stylesWindow, Qt::Key_Escape);
+        CHECK(QTest::qWaitFor([&] { return !fontPopup->property("visible").toBool(); }, 1500),
+              "FontFamilyComboBox popup did not close after Down key");
+    }
+
+    // Real keyboard Ctrl+V prefix input (even with Qt inline completion) still scrolls to the match.
+    fontEditor->forceActiveFocus();
+    QGuiApplication::clipboard()->setText(latePrefix);
+    QTest::keyClick(stylesWindow, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(stylesWindow, Qt::Key_V, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    QTest::mouseClick(stylesWindow, Qt::LeftButton, Qt::NoModifier, indicatorCenter);
+    CHECK(QTest::qWaitFor([&] { return fontPopup->property("opened").toBool(); }, 2000),
+          "FontFamilyComboBox popup did not open after keyboard paste");
+    QCoreApplication::processEvents();
+    CHECK(fontCombo->property("activeHighlightIndex").toInt() == lateMatchIdx
+              && fontList->property("contentY").toDouble() > 0.0,
+          "keyboard paste + open did not scroll to late match:"
+              << fontCombo->property("activeHighlightIndex") << fontList->property("contentY"));
+    QTest::keyClick(stylesWindow, Qt::Key_Escape);
+    CHECK(QTest::qWaitFor([&] { return !fontPopup->property("visible").toBool(); }, 1500),
+          "FontFamilyComboBox popup did not close after keyboard paste");
+
+    stylesWindow->close();
     QCoreApplication::processEvents();
 
     qInfo() << "Stage 43 integration test passed";

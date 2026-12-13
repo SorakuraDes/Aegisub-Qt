@@ -37,6 +37,13 @@ Window {
         loadingForm = false
     }
 
+    function focusPrimaryInput() {
+        if (!shiftTimesVM.byFrames) {
+            shiftTimeField.forceActiveFocus()
+            shiftTimeField.selectAll()
+        }
+    }
+
     // Keep the Time / Frames radios in sync when the view model changes the
     // mode itself (e.g. it drops back to time mode when the video is closed).
     // Clicking a radio breaks the `checked` binding, hence the explicit sync.
@@ -46,10 +53,30 @@ Window {
     }
 
     Component.onCompleted: loadForm()
+    onVisibleChanged: {
+        if (visible) {
+            loadForm()
+            focusPrimaryInput()
+        }
+    }
 
     Connections {
         target: shiftTimesVM
-        function onByFramesChanged() { shiftWindow.syncModeRadios() }
+        function onByFramesChanged() {
+            shiftWindow.syncModeRadios()
+            if (!shiftTimesVM.byFrames && shiftTimeField.text !== shiftTimesVM.shiftTime) {
+                shiftWindow.loadingForm = true
+                shiftTimeField.text = shiftTimesVM.shiftTime
+                shiftWindow.loadingForm = false
+            }
+        }
+        function onShiftTimeChanged() {
+            if (shiftTimeField.text !== shiftTimesVM.shiftTime) {
+                shiftWindow.loadingForm = true
+                shiftTimeField.text = shiftTimesVM.shiftTime
+                shiftWindow.loadingForm = false
+            }
+        }
     }
 
     Shortcut {
@@ -99,20 +126,38 @@ Window {
                 onToggled: if (checked) shiftTimesVM.byFrames = false
             }
 
-            TextField {
+            TimeEditField {
                 id: shiftTimeField
                 objectName: "shiftTimeField"
                 Accessible.name: byTimeRadio.text
                 Layout.preferredWidth: 140
                 implicitHeight: shiftWindow.fieldHeight
+                font.family: "Consolas"
                 font.pixelSize: 13
                 enabled: !shiftTimesVM.byFrames
-                // textEdited only fires for real key presses, which would make
-                // the field impervious to programmatic/automation input; the
-                // guard keeps loadForm() from writing the value back.
+                timeOverwriteMode: shiftTimesVM.timeEditOverwrite
+                normalizeFn: function(v) { return shiftTimesVM.normalizeTimeText(v) }
+                parsePasteFn: function(v) { return shiftTimesVM.parsePasteTime(v) }
+                readClipboardFn: function() { return shiftTimesVM.clipboardText() }
+                writeClipboardFn: function(v) { shiftTimesVM.setClipboardText(v) }
+                // Keep programmatic/automation text writes in sync while
+                // guarding loadForm() from feeding stale initial text back.
                 onTextChanged: {
-                    if (shiftTimesVM.shiftTime !== text)
+                    if (!shiftWindow.loadingForm && shiftTimesVM.shiftTime !== text)
                         shiftTimesVM.shiftTime = text
+                }
+                onTimeEdited: function(v) {
+                    if (shiftTimesVM.shiftTime !== v)
+                        shiftTimesVM.shiftTime = v
+                }
+                onEditingFinished: {
+                    const normalized = shiftTimesVM.parsePasteTime(text)
+                    if (normalized.length > 0 && text !== normalized) {
+                        shiftWindow.loadingForm = true
+                        text = normalized
+                        shiftWindow.loadingForm = false
+                        shiftTimesVM.shiftTime = normalized
+                    }
                 }
                 onAccepted: shiftTimesVM.applyShift()
             }

@@ -1,6 +1,7 @@
 // ass_file.h first: agi::signal has a member named `slots`, which Qt's macros
 // would mangle if a Qt header were parsed first (see docs/qt6-frontend.md #2).
 #include "../../ass_file.h"
+#include "../../options.h"
 
 #include "shift_times_vm.h"
 
@@ -13,6 +14,8 @@
 
 #include <libaegisub/ass/time.h>
 
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -33,6 +36,16 @@ ShiftTimesViewModel::ShiftTimesViewModel(AssFile *file, SubtitleGridModel *gridM
     if (video_vm_) {
         connect(video_vm_, &VideoViewModel::hasVideoChanged,
                 this, &ShiftTimesViewModel::onVideoAvailabilityChanged);
+    }
+
+    if (config::opt) {
+        time_edit_overwrite_ = OPT_GET("Subtitle/Time Edit/Insert Mode")->GetBool();
+        time_insert_connection_ = OPT_SUB("Subtitle/Time Edit/Insert Mode", [this](agi::OptionValue const &opt) {
+            if (time_edit_overwrite_ == opt.GetBool())
+                return;
+            time_edit_overwrite_ = opt.GetBool();
+            emit timeEditOverwriteChanged();
+        });
     }
 }
 
@@ -60,6 +73,41 @@ void ShiftTimesViewModel::setShiftTime(const QString &value) {
         return;
     shift_time_ = value;
     emit shiftTimeChanged();
+}
+
+int ShiftTimesViewModel::shiftTimeMs() const {
+    int ms = 0;
+    return parseShiftTime(&ms) ? ms : -1;
+}
+
+QString ShiftTimesViewModel::normalizeTimeText(const QString &value) const {
+    return QString::fromStdString(agi::Time(value.toStdString()).GetAssFormatted());
+}
+
+QString ShiftTimesViewModel::parsePasteTime(const QString &raw) const {
+    const QString text = raw.trimmed();
+    if (text.isEmpty())
+        return {};
+    static const QRegularExpression pattern(
+        QStringLiteral("^[0-9]+(?::[0-9]+){0,2}(?:[.,][0-9]+)?$"));
+    if (!pattern.match(text).hasMatch())
+        return {};
+    try {
+        return QString::fromStdString(agi::Time(text.toStdString()).GetAssFormatted());
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+QString ShiftTimesViewModel::clipboardText() const {
+    if (QClipboard *cb = QGuiApplication::clipboard())
+        return cb->text();
+    return {};
+}
+
+void ShiftTimesViewModel::setClipboardText(const QString &text) const {
+    if (QClipboard *cb = QGuiApplication::clipboard())
+        cb->setText(text);
 }
 
 int ShiftTimesViewModel::shiftFrames() const {
