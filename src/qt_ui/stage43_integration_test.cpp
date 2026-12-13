@@ -16,6 +16,8 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -119,10 +121,22 @@ void sendWheelToWindow(QQuickWindow *window, QQuickItem *item, QPoint pixelDelta
 }
 
 void sendWheelDirect(QQuickWindow *window, QQuickItem *item, QPoint pixelDelta, QPoint angleDelta,
-                     Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    const QPointF center(item->width() * 0.5, item->height() * 0.5);
-    const QPointF globalPos = window->mapToGlobal(item->mapToScene(center).toPoint());
-    QWheelEvent ev(center, globalPos, pixelDelta, angleDelta, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+                     Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                     QPointF localPos = QPointF(-1.0, -1.0)) {
+    const QPointF pos = (localPos.x() >= 0.0 && localPos.y() >= 0.0)
+        ? localPos : QPointF(item->width() * 0.5, item->height() * 0.5);
+    const QPointF globalPos = window->mapToGlobal(item->mapToScene(pos).toPoint());
+    QWheelEvent ev(pos, globalPos, pixelDelta, angleDelta, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(item, &ev);
+    QCoreApplication::processEvents();
+}
+
+void sendNativeZoom(QQuickWindow *window, QQuickItem *item, Qt::NativeGestureType type,
+                    QPointF localPos, double value) {
+    const QPointF scenePos = item->mapToScene(localPos);
+    const QPointF globalPos = window->mapToGlobal(scenePos.toPoint());
+    QNativeGestureEvent ev(type, QPointingDevice::primaryPointingDevice(), 2,
+                           localPos, scenePos, globalPos, value, QPointF());
     QCoreApplication::sendEvent(item, &ev);
     QCoreApplication::processEvents();
 }
@@ -254,21 +268,22 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
         "\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        "Dialogue: 0,0:00:00.85,0:00:02.13,Default,,0,0,0,,WithinBoth\n"
+        "Dialogue: 0,0:00:00.85,0:00:02.13,Default,,0,0,0,,WithinBothSelected\n"
+        "Dialogue: 0,0:00:00.88,0:00:02.10,Default,,0,0,0,,WithinBothUnselected\n"
         "Dialogue: 0,0:00:00.78,0:00:02.14,Default,,0,0,0,,BoundaryStartOutsideEnd\n"
         "Dialogue: 0,0:00:02.50,0:00:03.50,Default,,0,0,0,,OutsideBoth\n"
         "Comment: 0,0:00:03.90,0:00:06.10,Default,,0,0,0,,CommentWithin\n"
         "Dialogue: 0,0:00:03.90,0:00:04.03,Default,,0,0,0,,ShortStraddleProtection\n";
     CHECK(writeTextFile(snapAssPath, snapAss), "cannot write snap_kf.ass");
     CHECK(document->openFile(QUrl::fromLocalFile(snapAssPath)), "cannot open snap_kf.ass");
-    CHECK(grid->lineCount() == 5, "expected 5 lines, got" << grid->lineCount());
+    CHECK(grid->lineCount() == 6, "expected 6 lines, got" << grid->lineCount());
     const QStringList snapBaseline = snapshotEntries(grid);
 
     QSignalSpy dialogSpy(automation, &aegisub_qt::automation::AutomationViewModel::dialogRequested);
     QSignalSpy finishSpy(automation, &aegisub_qt::automation::AutomationViewModel::operationFinished);
     QSignalSpy errorSpy(automation, &aegisub_qt::automation::AutomationViewModel::executionError);
 
-    // Case 2A: No keyframes loaded -> friendly notice dialog, no edits.
+    // Case 2A: No keyframes loaded (with row 0 selected) -> friendly notice dialog, no edits.
     video->closeVideo();
     video->closeKeyframesFile();
     video->closeTimecodesFile();
@@ -285,16 +300,28 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "no-keyframes run modified document");
 
     // Case 2B: Load 25fps dummy video + external keyframes (frames 25=1000ms, 50=2000ms, 100=4000ms, 150=6000ms).
+    // Select rows {0, 2, 3, 4, 5} while leaving row 1 (WithinBothUnselected, also within tolerance) unselected.
     const QString kfPath = tempDir.filePath(QStringLiteral("test_keyframes.txt"));
     CHECK(writeTextFile(kfPath, "# keyframe format v1\nfps 0\n25\n50\n100\n150\n"), "cannot write keyframes file");
     CHECK(video->openDummyVideo(640, 360, 25.0, 250), "cannot open 25fps dummy video");
     CHECK(video->loadKeyframesFile(kfPath), "cannot load keyframes file");
 
+    grid->selectSingle(0);
+    grid->toggleSelect(2);
+    grid->toggleSelect(3);
+    grid->toggleSelect(4);
+    grid->toggleSelect(5);
+    CHECK(grid->selectionCount() == 5 && !grid->isRowSelected(1),
+          "expected rows {0,2,3,4,5} selected and row 1 unselected");
+
     CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes with video+keyframes");
     CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing Snap to Keyframes config dialog");
-    dialogSpy.clear();
+    const auto cfgControls = dialogSpy.takeFirst().at(0).toMap().value(QStringLiteral("controls")).toList();
+    for (const auto &ctrl : cfgControls) {
+        CHECK(ctrl.toMap().value(QStringLiteral("name")).toString() != QStringLiteral("scope"),
+              "scope option should not be present in selection-only Snap to Keyframes dialog");
+    }
     automation->completeDialog(QStringLiteral("Snap"), {
-        {QStringLiteral("scope"), QStringLiteral("All lines")},
         {QStringLiteral("skip_comments"), true},
         {QStringLiteral("snap_start"), true},
         {QStringLiteral("snap_end"), true},
@@ -310,29 +337,70 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(kf25 == 980 && kf50 == 1980 && kf100 == 3980,
           "unexpected 25fps vfr::START keyframe times:" << kf25 << kf50 << kf100);
 
-    // Row 0: 850..2130 -> 980..1980
+    // Row 0 (selected, within tolerance): 850..2130 -> 980..1980
     CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == kf25 && static_cast<int>(grid->dialogueAt(0)->End) == kf50,
           "row 0 snap mismatch:" << static_cast<int>(grid->dialogueAt(0)->Start) << static_cast<int>(grid->dialogueAt(0)->End));
-    // Row 1: 780..2140 -> 980..2140 (780 is exactly 200ms before 980; 2140 is 160ms > 150ms after 1980)
-    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == kf25 && static_cast<int>(grid->dialogueAt(1)->End) == 2140,
-          "row 1 snap mismatch:" << static_cast<int>(grid->dialogueAt(1)->Start) << static_cast<int>(grid->dialogueAt(1)->End));
-    // Row 2: 2500..3500 -> unchanged
-    CHECK(static_cast<int>(grid->dialogueAt(2)->Start) == 2500 && static_cast<int>(grid->dialogueAt(2)->End) == 3500,
-          "row 2 should stay unchanged");
-    // Row 3: comment 3900..6100 -> unchanged (skip_comments=true)
-    CHECK(static_cast<int>(grid->dialogueAt(3)->Start) == 3900 && static_cast<int>(grid->dialogueAt(3)->End) == 6100,
-          "row 3 comment should be skipped");
-    // Row 4: 3900..4030 straddling KF 3980 -> end snaps (50ms < 80ms), start kept to preserve start < end
-    CHECK(static_cast<int>(grid->dialogueAt(4)->Start) == 3900 && static_cast<int>(grid->dialogueAt(4)->End) == kf100,
-          "row 4 start<end protection mismatch:" << static_cast<int>(grid->dialogueAt(4)->Start)
-                                                 << static_cast<int>(grid->dialogueAt(4)->End));
+    // Row 1 (UNSELECTED, equally within tolerance): 880..2100 -> must stay completely untouched!
+    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == 880 && static_cast<int>(grid->dialogueAt(1)->End) == 2100 &&
+          QString::fromStdString(grid->dialogueAt(1)->GetEntryData()) == snapBaseline[1],
+          "unselected row 1 within tolerance should remain completely unchanged:"
+              << static_cast<int>(grid->dialogueAt(1)->Start) << static_cast<int>(grid->dialogueAt(1)->End));
+    // Row 2 (selected): 780..2140 -> 980..2140 (780 is exactly 200ms before 980; 2140 is 160ms > 150ms after 1980)
+    CHECK(static_cast<int>(grid->dialogueAt(2)->Start) == kf25 && static_cast<int>(grid->dialogueAt(2)->End) == 2140,
+          "row 2 snap mismatch:" << static_cast<int>(grid->dialogueAt(2)->Start) << static_cast<int>(grid->dialogueAt(2)->End));
+    // Row 3 (selected): 2500..3500 -> unchanged
+    CHECK(static_cast<int>(grid->dialogueAt(3)->Start) == 2500 && static_cast<int>(grid->dialogueAt(3)->End) == 3500,
+          "row 3 should stay unchanged");
+    // Row 4 (selected comment): 3900..6100 -> unchanged (skip_comments=true)
+    CHECK(static_cast<int>(grid->dialogueAt(4)->Start) == 3900 && static_cast<int>(grid->dialogueAt(4)->End) == 6100,
+          "row 4 comment should be skipped");
+    // Row 5 (selected): 3900..4030 straddling KF 3980 -> end snaps (50ms < 80ms), start kept to preserve start < end
+    CHECK(static_cast<int>(grid->dialogueAt(5)->Start) == 3900 && static_cast<int>(grid->dialogueAt(5)->End) == kf100,
+          "row 5 start<end protection mismatch:" << static_cast<int>(grid->dialogueAt(5)->Start)
+                                                 << static_cast<int>(grid->dialogueAt(5)->End));
 
-    // Single-step undo must restore exact baseline.
+    // Single-step Ctrl+Z (edit/undo) must restore exact baseline.
     CHECK(undo->canUndo(), "undo not available after Snap to Keyframes");
-    undo->undo();
+    CHECK(hotkeys->dispatch(QStringLiteral("edit/undo")), "edit/undo dispatch failed after Snap to Keyframes");
     CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "single-step undo did not restore Snap to Keyframes");
 
-    // Case 2C: External timecodes + external keyframes WITHOUT video (verifies Qt Lua host parity).
+    // Case 2C: Empty selection and comment-only selection -> notice dialog, document untouched.
+    grid->setToolSelection({});
+    CHECK(grid->selectionCount() == 0, "expected empty selection");
+    CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes with empty selection");
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing empty-selection notice dialog");
+    const auto emptySelControls = dialogSpy.takeFirst().at(0).toMap().value(QStringLiteral("controls")).toList();
+    CHECK(!emptySelControls.isEmpty() &&
+          emptySelControls.at(0).toMap().value(QStringLiteral("label")).toString().contains(QStringLiteral("No subtitle lines")),
+          "unexpected empty-selection notice:" << emptySelControls);
+    automation->completeDialog(QStringLiteral("OK"), {});
+    CHECK(QTest::qWaitFor([&] { return finishSpy.count() >= 1; }, 5000), "empty-selection run did not finish");
+    CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "empty-selection run errored:" << errorSpy);
+    CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "empty-selection run modified document");
+
+    // Comment-only selection with skip_comments=true -> no processable lines notice, document untouched.
+    grid->selectSingle(4);
+    CHECK(automation->runMacro(snapMacroId), "failed to start Snap to Keyframes with comment-only selection");
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing config dialog for comment-only selection");
+    dialogSpy.clear();
+    automation->completeDialog(QStringLiteral("Snap"), {
+        {QStringLiteral("skip_comments"), true},
+        {QStringLiteral("snap_start"), true},
+        {QStringLiteral("snap_end"), true},
+        {QStringLiteral("before_ms"), 200},
+        {QStringLiteral("after_ms"), 150},
+    });
+    CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing no-processable-lines notice dialog");
+    const auto noProcControls = dialogSpy.takeFirst().at(0).toMap().value(QStringLiteral("controls")).toList();
+    CHECK(!noProcControls.isEmpty() &&
+          noProcControls.at(0).toMap().value(QStringLiteral("label")).toString().contains(QStringLiteral("No processable subtitle lines")),
+          "unexpected no-processable-lines notice:" << noProcControls);
+    automation->completeDialog(QStringLiteral("OK"), {});
+    CHECK(QTest::qWaitFor([&] { return finishSpy.count() >= 1; }, 5000), "comment-only run did not finish");
+    CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "comment-only run errored:" << errorSpy);
+    CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "comment-only run modified document");
+
+    // Case 2D: External timecodes + external keyframes WITHOUT video (verifies Qt Lua host parity).
     const QString tcPath = tempDir.filePath(QStringLiteral("test_timecodes.txt"));
     CHECK(writeTextFile(tcPath, "# timecode format v1\nAssume 25.0\n"), "cannot write timecodes file");
     video->closeVideo();
@@ -345,7 +413,6 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(QTest::qWaitFor([&] { return dialogSpy.count() >= 1; }, 5000), "missing dialog in external-timecodes run");
     dialogSpy.clear();
     automation->completeDialog(QStringLiteral("Snap"), {
-        {QStringLiteral("scope"), QStringLiteral("Selected lines")},
         {QStringLiteral("skip_comments"), true},
         {QStringLiteral("snap_start"), true},
         {QStringLiteral("snap_end"), true},
@@ -356,11 +423,13 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(finishSpy.takeFirst().at(0).toBool() && errorSpy.isEmpty(), "external-timecodes run failed:" << errorSpy);
     CHECK(static_cast<int>(grid->dialogueAt(0)->Start) == kf25 && static_cast<int>(grid->dialogueAt(0)->End) == kf50,
           "row 0 external-timecodes snap mismatch");
-    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == 780 && static_cast<int>(grid->dialogueAt(1)->End) == 2140,
-          "unselected row 1 should remain unchanged in Selected lines mode");
+    CHECK(static_cast<int>(grid->dialogueAt(1)->Start) == 880 && static_cast<int>(grid->dialogueAt(1)->End) == 2100,
+          "unselected row 1 within tolerance should remain unchanged");
+    CHECK(static_cast<int>(grid->dialogueAt(2)->Start) == 780 && static_cast<int>(grid->dialogueAt(2)->End) == 2140,
+          "unselected row 2 should remain unchanged");
 
-    undo->undo();
-    CHECK(snapshotEntries(grid) == snapBaseline, "undo failed after external-timecodes snap");
+    CHECK(hotkeys->dispatch(QStringLiteral("edit/undo")), "edit/undo failed after external-timecodes snap");
+    CHECK(snapshotEntries(grid) == snapBaseline && !undo->canUndo(), "undo failed after external-timecodes snap");
 
     // Ensure any LuaDialog / progress popup exit transitions finish before UI wheel tests.
     if (auto *luaDlg = mainWindow->findChild<QObject *>(QStringLiteral("luaDialog")))
@@ -411,6 +480,140 @@ int runStage43IntegrationTest(QQmlApplicationEngine &engine) {
     const int coarseStepMs = startAfterAngleX - startAfterLeftPx;
     CHECK(microDeltaMs > 0 && microDeltaMs < coarseStepMs,
           "micro pixelDelta.y jumped too far or did not move:" << microDeltaMs << "coarseStep:" << coarseStepMs);
+
+    // -------------------------------------------------------------------------
+    // Stage 43B: Precision Touchpad NativeGesture pinch-zoom & smooth Ctrl+Wheel
+    // -------------------------------------------------------------------------
+    audio->setSpectrumMode(true);
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+
+    // Start in the middle of the 10s dummy audio at ~200 px/s so cursor anchor is unclamped.
+    audio->zoomBy(200.0 / std::max(1.0, audio->zoomPxPerSec()));
+    audio->scrollByMs(3000 - audio->viewStartMs());
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+
+    const double pinchAnchorX = waveform->width() * 0.30;
+    const QPointF pinchPos(pinchAnchorX, waveform->height() * 0.5);
+    const double zoomBeforePinch = audio->zoomPxPerSec();
+    const double anchorMsBeforePinch = audio->viewStartMsF() + pinchAnchorX * 1000.0 / zoomBeforePinch;
+
+    sendNativeZoom(mainWindow, waveform, Qt::BeginNativeGesture, pinchPos, 0.0);
+    double prevZoom = zoomBeforePinch;
+    for (int i = 0; i < 6; ++i) {
+        sendNativeZoom(mainWindow, waveform, Qt::ZoomNativeGesture, pinchPos, 0.08);
+        const double z = audio->zoomPxPerSec();
+        const double anchorMsNow = audio->viewStartMsF() + pinchAnchorX * 1000.0 / z;
+        CHECK(z > prevZoom, "NativeGesture zoom-in did not strictly increase at step" << i << prevZoom << "->" << z);
+        CHECK(std::abs(anchorMsNow - anchorMsBeforePinch) <= 1.0,
+              "NativeGesture zoom-in cursor anchor drifted:" << anchorMsBeforePinch << "vs" << anchorMsNow);
+        prevZoom = z;
+    }
+    const int visibleAfterZoomIn = audio->visibleMs();
+    for (int i = 0; i < 6; ++i) {
+        sendNativeZoom(mainWindow, waveform, Qt::ZoomNativeGesture, pinchPos, -0.08);
+        const double z = audio->zoomPxPerSec();
+        const double anchorMsNow = audio->viewStartMsF() + pinchAnchorX * 1000.0 / z;
+        CHECK(z < prevZoom, "NativeGesture zoom-out did not strictly decrease at step" << i << prevZoom << "->" << z);
+        CHECK(std::abs(anchorMsNow - anchorMsBeforePinch) <= 1.0,
+              "NativeGesture zoom-out cursor anchor drifted:" << anchorMsBeforePinch << "vs" << anchorMsNow);
+        prevZoom = z;
+    }
+    sendNativeZoom(mainWindow, waveform, Qt::EndNativeGesture, pinchPos, 0.0);
+    CHECK(audio->visibleMs() > visibleAfterZoomIn && std::abs(audio->zoomPxPerSec() - zoomBeforePinch) <= 0.5,
+          "NativeGesture symmetric zoom in/out did not return near initial zoom:"
+          << zoomBeforePinch << "vs" << audio->zoomPxPerSec());
+
+    // High-frequency tiny Ctrl+Wheel with pixelDelta (Precision Touchpad) anchored at 70% width.
+    const double wheelAnchorX = waveform->width() * 0.70;
+    const QPointF wheelPos(wheelAnchorX, waveform->height() * 0.5);
+    const double anchorMsBeforeCtrlPx = audio->viewStartMsF() + wheelAnchorX * 1000.0 / audio->zoomPxPerSec();
+    prevZoom = audio->zoomPxPerSec();
+    for (int i = 0; i < 10; ++i) {
+        sendWheelDirect(mainWindow, waveform, QPoint(0, 4), QPoint(0, 10), Qt::ControlModifier, wheelPos);
+        const double z = audio->zoomPxPerSec();
+        const double anchorMsNow = audio->viewStartMsF() + wheelAnchorX * 1000.0 / z;
+        CHECK(z > prevZoom, "Ctrl+Wheel tiny pixelDelta dropped at step" << i << prevZoom << "->" << z);
+        CHECK(std::abs(anchorMsNow - anchorMsBeforeCtrlPx) <= 1.0,
+              "Ctrl+Wheel pixelDelta anchor drifted:" << anchorMsBeforeCtrlPx << "vs" << anchorMsNow);
+        prevZoom = z;
+    }
+
+    // High-frequency fine-grained Ctrl+Wheel with angleDelta only (no pixelDelta).
+    const double anchorMsBeforeCtrlAngle = audio->viewStartMsF() + wheelAnchorX * 1000.0 / audio->zoomPxPerSec();
+    for (int i = 0; i < 10; ++i) {
+        sendWheelDirect(mainWindow, waveform, QPoint(0, 0), QPoint(0, -15), Qt::ControlModifier, wheelPos);
+        const double z = audio->zoomPxPerSec();
+        const double anchorMsNow = audio->viewStartMsF() + wheelAnchorX * 1000.0 / z;
+        CHECK(z < prevZoom, "Ctrl+Wheel fine angleDelta dropped at step" << i << prevZoom << "->" << z);
+        CHECK(std::abs(anchorMsNow - anchorMsBeforeCtrlAngle) <= 1.0,
+              "Ctrl+Wheel angleDelta anchor drifted:" << anchorMsBeforeCtrlAngle << "vs" << anchorMsNow);
+        prevZoom = z;
+    }
+    CHECK(QTest::qWaitFor([&] { return !waveform->isZoomAnimating(); }, 1500),
+          "fine angleDelta Ctrl+Wheel easing did not converge");
+
+    // Discrete Ctrl+Wheel (angleDelta.y = +120, pixelDelta = (0,0), matching Windows
+    // Precision Touchpad pinch translated to WM_MOUSEWHEEL): must ease across multiple
+    // frames rather than hard-jumping in a single frame, keep cursor anchor pinned,
+    // trigger a full high-detail refresh upon convergence, and abort immediately on pan.
+    audio->zoomBy(200.0 / std::max(1.0, audio->zoomPxPerSec()));
+    audio->scrollByMs(3000 - audio->viewStartMs());
+    QTest::qWait(80);
+    QCoreApplication::processEvents();
+    const double smoothAnchorX = waveform->width() * 0.40;
+    const QPointF smoothPos(smoothAnchorX, waveform->height() * 0.5);
+    const double zoomStart = audio->zoomPxPerSec();
+    const double anchorMsStart = audio->viewStartMsF() + smoothAnchorX * 1000.0 / zoomStart;
+    const int refreshesBefore = waveform->fullRefreshCount();
+
+    sendWheelDirect(mainWindow, waveform, QPoint(0, 0), QPoint(0, 120), Qt::ControlModifier, smoothPos);
+    const double targetZoom = waveform->targetZoomPxPerSec();
+    const double zoomImmediate = audio->zoomPxPerSec();
+    CHECK(waveform->isZoomAnimating(), "discrete Ctrl+Wheel did not start smooth zoom animation");
+    CHECK(targetZoom > zoomStart * 1.10 && zoomImmediate > zoomStart && zoomImmediate < targetZoom - 5.0,
+          "discrete Ctrl+Wheel jumped immediately instead of easing:"
+          << zoomStart << "->" << zoomImmediate << "target=" << targetZoom);
+
+    int intermediateSamples = 0;
+    double lastSampleZoom = zoomImmediate;
+    for (int step = 0; step < 60 && waveform->isZoomAnimating(); ++step) {
+        QTest::qWait(20);
+        const double z = audio->zoomPxPerSec();
+        const double anchorMsNow = audio->viewStartMsF() + smoothAnchorX * 1000.0 / z;
+        CHECK(z >= lastSampleZoom - 1e-6, "smooth zoom moved backwards:" << lastSampleZoom << "->" << z);
+        CHECK(std::abs(anchorMsNow - anchorMsStart) <= 1.0,
+              "smooth zoom anchor drifted mid-animation:" << anchorMsStart << "vs" << anchorMsNow);
+        if (z > lastSampleZoom + 0.2 && z < targetZoom - 0.5)
+            ++intermediateSamples;
+        lastSampleZoom = z;
+    }
+    CHECK(!waveform->isZoomAnimating() && intermediateSamples >= 2,
+          "smooth zoom did not converge across multiple frames: animating="
+          << waveform->isZoomAnimating() << "intermediateSamples=" << intermediateSamples);
+    CHECK(std::abs(audio->zoomPxPerSec() - targetZoom) <= 0.5,
+          "smooth zoom did not reach target:" << audio->zoomPxPerSec() << "vs" << targetZoom);
+    const double anchorMsConverged = audio->viewStartMsF() + smoothAnchorX * 1000.0 / audio->zoomPxPerSec();
+    CHECK(std::abs(anchorMsConverged - anchorMsStart) <= 1.0,
+          "smooth zoom anchor drifted after convergence:" << anchorMsStart << "vs" << anchorMsConverged);
+    CHECK(QTest::qWaitFor([&] { return waveform->fullRefreshCount() > refreshesBefore; }, 500),
+          "high-detail refresh did not run after smooth zoom convergence");
+
+    // Panning immediately interrupts an active smooth zoom animation.
+    sendWheelDirect(mainWindow, waveform, QPoint(0, 0), QPoint(0, -120), Qt::ControlModifier, smoothPos);
+    CHECK(waveform->isZoomAnimating(), "second discrete Ctrl+Wheel did not start animation");
+    const double zoomAtInterrupt = audio->zoomPxPerSec();
+    sendWheelDirect(mainWindow, waveform, QPoint(-30, 0), QPoint(0, 0), Qt::NoModifier, smoothPos);
+    CHECK(!waveform->isZoomAnimating(), "horizontal pan did not abort active smooth zoom animation");
+    QTest::qWait(60);
+    CHECK(std::abs(audio->zoomPxPerSec() - zoomAtInterrupt) <= 0.5,
+          "aborted zoom animation kept modifying zoom:" << zoomAtInterrupt << "->" << audio->zoomPxPerSec());
+
+    // Let deferred high-detail spectrum refresh settle cleanly before closing audio.
+    QTest::qWait(100);
+    QCoreApplication::processEvents();
+    audio->setSpectrumMode(false);
     audio->closeAudio();
     QCoreApplication::processEvents();
 

@@ -1,7 +1,7 @@
 local tr = aegisub.gettext
 
 script_name = tr"Snap to Keyframes"
-script_description = tr"Snap subtitle start and end times to nearby video keyframes"
+script_description = tr"Snap selected subtitle start and end times to nearby video keyframes"
 script_author = "Aegisub-next"
 script_version = "1.0"
 
@@ -13,6 +13,25 @@ local function show_notice(message)
         { tr"OK" },
         { ok = tr"OK", cancel = tr"OK" }
     )
+end
+
+local function collect_selected_dialogues(subs, sel)
+    local targets = {}
+    if type(sel) ~= "table" then
+        return targets
+    end
+    local seen = {}
+    for i = 1, #sel do
+        local idx = sel[i]
+        if type(idx) == "number" and idx >= 1 and idx <= #subs and not seen[idx] then
+            local line = subs[idx]
+            if line and line.class == "dialogue" then
+                seen[idx] = true
+                targets[#targets + 1] = idx
+            end
+        end
+    end
+    return targets
 end
 
 local function build_keyframe_times(keyframes)
@@ -80,6 +99,12 @@ local function find_nearest_keyframe(t, kf_times, before_ms, after_ms)
 end
 
 local function snap_to_keyframes(subs, sel)
+    local targets = collect_selected_dialogues(subs, sel)
+    if #targets == 0 then
+        show_notice(tr"No subtitle lines are selected. Please select at least one subtitle line first.")
+        return
+    end
+
     local keyframes = aegisub.keyframes()
     if not keyframes or #keyframes == 0 then
         show_notice(tr"No keyframes are loaded. Please open a video or load a keyframes file first.")
@@ -92,39 +117,31 @@ local function snap_to_keyframes(subs, sel)
         return
     end
 
-    local scope_selected = tr"Selected lines"
-    local scope_all = tr"All lines"
     local btn_snap = tr"Snap"
     local btn_cancel = tr"Cancel"
 
     local dialog_config = {
-        { class = "label", x = 0, y = 0, width = 1, height = 1, label = tr"Scope:" },
         {
-            class = "dropdown", name = "scope", x = 1, y = 0, width = 2, height = 1,
-            items = { scope_selected, scope_all },
-            value = (#sel > 0) and scope_selected or scope_all
-        },
-        {
-            class = "checkbox", name = "skip_comments", x = 0, y = 1, width = 3, height = 1,
+            class = "checkbox", name = "skip_comments", x = 0, y = 0, width = 3, height = 1,
             label = tr"Skip comment lines", value = true
         },
         {
-            class = "checkbox", name = "snap_start", x = 0, y = 2, width = 1, height = 1,
+            class = "checkbox", name = "snap_start", x = 0, y = 1, width = 1, height = 1,
             label = tr"Snap start time", value = true
         },
         {
-            class = "checkbox", name = "snap_end", x = 1, y = 2, width = 2, height = 1,
+            class = "checkbox", name = "snap_end", x = 1, y = 1, width = 2, height = 1,
             label = tr"Snap end time", value = true
         },
-        { class = "label", x = 0, y = 3, width = 1, height = 1, label = tr"Before keyframe (ms):" },
+        { class = "label", x = 0, y = 2, width = 1, height = 1, label = tr"Before keyframe (ms):" },
         {
-            class = "intedit", name = "before_ms", x = 1, y = 3, width = 2, height = 1,
+            class = "intedit", name = "before_ms", x = 1, y = 2, width = 2, height = 1,
             value = 250, min = 0, max = 5000,
             hint = tr"Snap timestamps up to this many milliseconds before a keyframe"
         },
-        { class = "label", x = 0, y = 4, width = 1, height = 1, label = tr"After keyframe (ms):" },
+        { class = "label", x = 0, y = 3, width = 1, height = 1, label = tr"After keyframe (ms):" },
         {
-            class = "intedit", name = "after_ms", x = 1, y = 4, width = 2, height = 1,
+            class = "intedit", name = "after_ms", x = 1, y = 3, width = 2, height = 1,
             value = 250, min = 0, max = 5000,
             hint = tr"Snap timestamps up to this many milliseconds after a keyframe"
         }
@@ -139,86 +156,82 @@ local function snap_to_keyframes(subs, sel)
         return
     end
 
-    local before_ms = math.max(0, tonumber(res.before_ms) or 0)
-    local after_ms = math.max(0, tonumber(res.after_ms) or 0)
-
-    local targets = {}
-    if res.scope == scope_all then
-        for i = 1, #subs do
-            if subs[i].class == "dialogue" then
-                targets[#targets + 1] = i
-            end
-        end
-    else
-        for i = 1, #sel do
-            local idx = sel[i]
-            if idx >= 1 and idx <= #subs and subs[idx].class == "dialogue" then
-                targets[#targets + 1] = idx
-            end
-        end
-    end
-
-    local changed = 0
+    local processable = {}
     for i = 1, #targets do
         local idx = targets[i]
         local line = subs[idx]
         if not (res.skip_comments and line.comment) then
-            local orig_start = line.start_time
-            local orig_end = line.end_time
-            local new_start = orig_start
-            local new_end = orig_end
+            processable[#processable + 1] = idx
+        end
+    end
 
-            if res.snap_start then
-                local snapped = find_nearest_keyframe(orig_start, kf_times, before_ms, after_ms)
-                if snapped ~= nil then
-                    new_start = snapped
-                end
+    if #processable == 0 then
+        show_notice(tr"No processable subtitle lines are selected.")
+        return
+    end
+
+    local before_ms = math.max(0, tonumber(res.before_ms) or 0)
+    local after_ms = math.max(0, tonumber(res.after_ms) or 0)
+
+    local changed = 0
+    for i = 1, #processable do
+        local idx = processable[i]
+        local line = subs[idx]
+        local orig_start = line.start_time
+        local orig_end = line.end_time
+        local new_start = orig_start
+        local new_end = orig_end
+
+        if res.snap_start then
+            local snapped = find_nearest_keyframe(orig_start, kf_times, before_ms, after_ms)
+            if snapped ~= nil then
+                new_start = snapped
             end
+        end
 
-            if res.snap_end then
-                local snapped = find_nearest_keyframe(orig_end, kf_times, before_ms, after_ms)
-                if snapped ~= nil then
-                    new_end = snapped
-                end
+        if res.snap_end then
+            local snapped = find_nearest_keyframe(orig_end, kf_times, before_ms, after_ms)
+            if snapped ~= nil then
+                new_end = snapped
             end
+        end
 
-            -- Boundary protection: preserve positive duration (start < end)
-            if orig_start < orig_end and new_start >= new_end then
-                local start_changed = (new_start ~= orig_start)
-                local end_changed = (new_end ~= orig_end)
-                if start_changed and not end_changed then
-                    new_start = orig_start
-                elseif end_changed and not start_changed then
+        -- Boundary protection: preserve positive duration (start < end)
+        if orig_start < orig_end and new_start >= new_end then
+            local start_changed = (new_start ~= orig_start)
+            local end_changed = (new_end ~= orig_end)
+            if start_changed and not end_changed then
+                new_start = orig_start
+            elseif end_changed and not start_changed then
+                new_end = orig_end
+            elseif start_changed and end_changed then
+                local keep_start_ok = (new_start < orig_end)
+                local keep_end_ok = (orig_start < new_end)
+                if keep_start_ok and not keep_end_ok then
                     new_end = orig_end
-                elseif start_changed and end_changed then
-                    local keep_start_ok = (new_start < orig_end)
-                    local keep_end_ok = (orig_start < new_end)
-                    if keep_start_ok and not keep_end_ok then
+                elseif keep_end_ok and not keep_start_ok then
+                    new_start = orig_start
+                elseif keep_start_ok and keep_end_ok then
+                    if math.abs(new_start - orig_start) <= math.abs(new_end - orig_end) then
                         new_end = orig_end
-                    elseif keep_end_ok and not keep_start_ok then
-                        new_start = orig_start
-                    elseif keep_start_ok and keep_end_ok then
-                        if math.abs(new_start - orig_start) <= math.abs(new_end - orig_end) then
-                            new_end = orig_end
-                        else
-                            new_start = orig_start
-                        end
                     else
                         new_start = orig_start
-                        new_end = orig_end
                     end
+                else
+                    new_start = orig_start
+                    new_end = orig_end
                 end
-            elseif orig_start <= orig_end and new_start > new_end then
-                new_start = orig_start
-                new_end = orig_end
             end
+        elseif orig_start <= orig_end and new_start > new_end then
+            new_start = orig_start
+            new_end = orig_end
+        end
 
-            if new_start ~= orig_start or new_end ~= orig_end then
-                line.start_time = new_start
-                line.end_time = new_end
-                subs[idx] = line
-                changed = changed + 1
-            end
+        if new_start ~= orig_start or new_end ~= orig_end then
+            line.start_time = new_start
+            line.end_time = new_end
+            subs[idx] = line
+            changed = changed + 1
         end
     end
 

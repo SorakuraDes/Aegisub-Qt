@@ -8,6 +8,7 @@
 #include <QFont>
 #include <QHoverEvent>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPolygonF>
 #include <QWheelEvent>
@@ -55,6 +56,92 @@ AudioWaveformItem::AudioWaveformItem(QQuickItem *parent)
     setOpaquePainting(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
     setAcceptHoverEvents(true);
+    deferred_refresh_timer_.setSingleShot(true);
+    connect(&deferred_refresh_timer_, &QTimer::timeout, this, [this] {
+        force_full_refresh_ = true;
+        polish();
+    });
+    zoom_anim_timer_.setTimerType(Qt::PreciseTimer);
+    zoom_anim_timer_.setInterval(16);
+    connect(&zoom_anim_timer_, &QTimer::timeout, this, [this] { stepZoomAnimation(); });
+}
+
+double AudioWaveformItem::targetZoomPxPerSec() const {
+    if (zoom_anim_active_)
+        return zoom_anim_target_px_per_sec_;
+    return vm_ ? vm_->zoomPxPerSec() : 100.0;
+}
+
+void AudioWaveformItem::stopZoomAnimation(bool refreshNow) {
+    const bool wasActive = zoom_anim_active_;
+    zoom_anim_timer_.stop();
+    zoom_anim_active_ = false;
+    if (refreshNow && (wasActive || deferred_refresh_timer_.isActive())) {
+        deferred_refresh_timer_.stop();
+        force_full_refresh_ = true;
+        polish();
+        update();
+    }
+}
+
+void AudioWaveformItem::startOrExtendSmoothZoom(double factor, double anchorX) {
+    if (!vm_ || !vm_->hasAudio() || !std::isfinite(factor) || factor <= 0.0)
+        return;
+
+    const double clampedAnchorX = std::clamp(anchorX, 0.0, std::max(1.0, width()));
+    const double currentZoom = std::max(1.0, vm_->zoomPxPerSec());
+    const double baseZoom = zoom_anim_active_ ? zoom_anim_target_px_per_sec_ : currentZoom;
+    const double targetZoom = std::clamp(baseZoom * factor, 20.0, 800.0);
+
+    if (!zoom_anim_active_ || std::abs(clampedAnchorX - zoom_anim_anchor_x_) > 2.0) {
+        zoom_anim_anchor_x_ = clampedAnchorX;
+        zoom_anim_anchor_ms_ = xToMs(clampedAnchorX);
+    }
+    zoom_anim_target_px_per_sec_ = targetZoom;
+
+    if (std::abs(std::log(targetZoom) - std::log(currentZoom)) < 0.0015) {
+        stopZoomAnimation(true);
+        return;
+    }
+
+    zoom_anim_active_ = true;
+    zoom_anim_clock_.restart();
+    if (!zoom_anim_timer_.isActive())
+        zoom_anim_timer_.start();
+    // Advance one small initial slice for immediate zero-latency visual response,
+    // leaving the remainder to ease smoothly over subsequent 16 ms frames.
+    stepZoomAnimation(8.0);
+}
+
+void AudioWaveformItem::stepZoomAnimation(double overrideDtMs) {
+    if (!zoom_anim_active_ || !vm_ || !vm_->hasAudio()) {
+        stopZoomAnimation(false);
+        return;
+    }
+
+    constexpr double kTauMs = 55.0;
+    const double dtMs = overrideDtMs > 0.0
+        ? overrideDtMs
+        : std::clamp(double(zoom_anim_clock_.restart()), 1.0, 50.0);
+    const double currentZoom = std::max(1.0, vm_->zoomPxPerSec());
+    const double targetZoom = std::clamp(zoom_anim_target_px_per_sec_, 20.0, 800.0);
+    const double logCurrent = std::log(currentZoom);
+    const double logTarget = std::log(targetZoom);
+    const double logDiff = logTarget - logCurrent;
+
+    if (std::abs(logDiff) < 0.0015) {
+        applying_zoom_anim_ = true;
+        vm_->setZoomAtAnchor(targetZoom, zoom_anim_anchor_x_, zoom_anim_anchor_ms_);
+        applying_zoom_anim_ = false;
+        stopZoomAnimation(true);
+        return;
+    }
+
+    const double alpha = 1.0 - std::exp(-dtMs / kTauMs);
+    const double nextZoom = std::exp(logCurrent + logDiff * alpha);
+    applying_zoom_anim_ = true;
+    vm_->setZoomAtAnchor(nextZoom, zoom_anim_anchor_x_, zoom_anim_anchor_ms_);
+    applying_zoom_anim_ = false;
 }
 
 QObject *AudioWaveformItem::karaokeViewModel() const { return karaoke_; }
@@ -100,14 +187,21 @@ void AudioWaveformItem::setViewModel(QObject *view_model) {
         // Only audio or viewport changes can require new peaks/spectrum.
         // Ordinary playhead ticks just repaint the overlay.
         connect(vm_, &AudioViewModel::audioChanged, this, [this] {
+            stopZoomAnimation(false);
             invalidatePeaks();
             update();
         });
         connect(vm_, &AudioViewModel::viewChanged, this, [this] {
+            if (!applying_zoom_anim_)
+                stopZoomAnimation(false);
             polish();
             update();
         });
-        connect(vm_, &AudioViewModel::spectrumModeChanged, this, [this] { polish(); update(); });
+        connect(vm_, &AudioViewModel::spectrumModeChanged, this, [this] {
+            force_full_refresh_ = true;
+            polish();
+            update();
+        });
         connect(vm_, &AudioViewModel::verticalZoomChanged, this, [this] {
             if (vm_ && vm_->spectrumMode() && !spectrum_rows_.empty())
                 rebuildSpectrumImage();
@@ -135,8 +229,10 @@ void AudioWaveformItem::geometryChange(const QRectF &new_geometry,
     if (new_geometry.width() != old_geometry.width()) {
         if (vm_)
             vm_->setViewportWidthPx(new_geometry.width());
+        force_full_refresh_ = true;
         polish();
     } else if (old_geometry.height() <= kRulerHeight && new_geometry.height() > kRulerHeight) {
+        force_full_refresh_ = true;
         polish();
     }
 }
@@ -145,14 +241,14 @@ double AudioWaveformItem::xToMs(double x) const {
     if (!vm_)
         return 0.0;
     const double zoom = std::max(1.0, vm_->zoomPxPerSec());
-    return vm_->viewStartMs() + x * 1000.0 / zoom;
+    return vm_->viewStartMsF() + x * 1000.0 / zoom;
 }
 
 double AudioWaveformItem::msToX(double ms) const {
     if (!vm_)
         return 0.0;
     const double zoom = std::max(1.0, vm_->zoomPxPerSec());
-    return (ms - vm_->viewStartMs()) * zoom / 1000.0;
+    return (ms - vm_->viewStartMsF()) * zoom / 1000.0;
 }
 
 int AudioWaveformItem::visibleMs() const {
@@ -276,20 +372,52 @@ void AudioWaveformItem::recolorSpectrum() {
 }
 
 void AudioWaveformItem::invalidatePeaks() {
+    deferred_refresh_timer_.stop();
+    force_full_refresh_ = true;
     peaks_valid_ = false;
+    peaks_start_ms_ = 0.0;
+    peaks_end_ms_ = 0.0;
     spectrum_ = {};
     spectrum_rows_.clear();
     spectrum_columns_ = 0;
     spectrum_start_ = -1;
     spectrum_end_ = -1;
     spectrum_decoded_ = -1;
+    spectrum_start_ms_ = 0.0;
+    spectrum_end_ms_ = 0.0;
     polish();
 }
 
 void AudioWaveformItem::updatePolish() {
     if (!vm_ || !vm_->hasAudio()) return;
-    if (vm_->spectrumMode()) refreshSpectrum();
+    const bool show_spectrum = vm_->spectrumMode();
+    const bool has_cache = show_spectrum ? (!spectrum_.isNull() && spectrum_end_ms_ > spectrum_start_ms_)
+                                         : (peaks_valid_ && peaks_end_ms_ > peaks_start_ms_);
+    if (!force_full_refresh_ && has_cache && zoom_anim_active_) {
+        const double current_span_ms = width() * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
+        const double cached_span_ms = show_spectrum ? (spectrum_end_ms_ - spectrum_start_ms_)
+                                                    : (peaks_end_ms_ - peaks_start_ms_);
+        const double scale_ratio = (cached_span_ms > 1.0 && current_span_ms > 1.0)
+            ? std::max(current_span_ms / cached_span_ms, cached_span_ms / current_span_ms)
+            : 1.0;
+        if (scale_ratio < 2.2 || !last_heavy_refresh_.isValid() || last_heavy_refresh_.elapsed() < 120) {
+            update();
+            return;
+        }
+    }
+    const qint64 throttle_ms = pinch_active_ ? 90 : 55;
+    if (!force_full_refresh_ && has_cache && last_heavy_refresh_.isValid()
+        && last_heavy_refresh_.elapsed() < throttle_ms) {
+        deferred_refresh_timer_.start(int(throttle_ms));
+        update();
+        return;
+    }
+    deferred_refresh_timer_.stop();
+    if (show_spectrum) refreshSpectrum();
     else refreshPeaks();
+    ++full_refresh_count_;
+    last_heavy_refresh_.restart();
+    force_full_refresh_ = false;
     update();
 }
 
@@ -297,20 +425,28 @@ void AudioWaveformItem::refreshSpectrum() {
     if (width() < 1 || height() <= kRulerHeight) return;
     constexpr int bins = aegisub_qt::AudioBridge::spectrumBins;
     const int columns = std::clamp(int(std::ceil(width())), 1, 2048);
-    const int start = vm_->viewStartMs();
-    const auto end = vm_->msToSample(start + visibleMs());
+    const double start_ms = vm_->viewStartMsF();
+    const double span_ms = width() * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
+    const int start = int(std::lround(start_ms));
+    const auto end = vm_->msToSample(int(std::lround(start_ms + span_ms)));
     const auto first = vm_->msToSample(start);
     const auto needed = std::min<int64_t>(end + bins, vm_->msToSample(vm_->durationMs()));
     const auto decoded = std::min(vm_->decodedSamples(), needed);
     if (decoded < needed && !retry_pending_) {
         retry_pending_ = true;
-        QTimer::singleShot(250, this, [this] { retry_pending_ = false; polish(); });
+        QTimer::singleShot(250, this, [this] { retry_pending_ = false; force_full_refresh_ = true; polish(); });
     }
     if (spectrum_.width() == columns && first == spectrum_start_ && end == spectrum_end_
-        && decoded == spectrum_decoded_) return;
+        && decoded == spectrum_decoded_) {
+        spectrum_start_ms_ = start_ms;
+        spectrum_end_ms_ = start_ms + span_ms;
+        return;
+    }
     spectrum_start_ = first;
     spectrum_end_ = end;
     spectrum_decoded_ = decoded;
+    spectrum_start_ms_ = start_ms;
+    spectrum_end_ms_ = start_ms + span_ms;
     std::vector<float> levels;
     vm_->computeSpectrum(first, end, columns, levels);
     if (levels.size() != size_t(columns) * bins) {
@@ -374,20 +510,26 @@ void AudioWaveformItem::refreshPeaks() {
     if (columns <= 0)
         return;
 
-    const int view_start = vm_->viewStartMs();
+    const double view_start_f = vm_->viewStartMsF();
+    const int view_start = int(std::lround(view_start_f));
     const double zoom = vm_->zoomPxPerSec();
+    const double span_ms = width() * 1000.0 / std::max(1.0, zoom);
     if (peaks_valid_ && peaks_width_ == columns && peaks_view_start_ == view_start
         && qFuzzyCompare(peaks_zoom_, zoom)) {
+        peaks_start_ms_ = view_start_f;
+        peaks_end_ms_ = view_start_f + span_ms;
         return;
     }
 
-    const int end_ms = view_start + visibleMs();
+    const int end_ms = int(std::lround(view_start_f + span_ms));
     vm_->computePeaks(vm_->msToSample(view_start), vm_->msToSample(end_ms), columns,
                       peak_min_, peak_max_, &peak_rms_);
     peaks_valid_ = true;
     peaks_width_ = columns;
     peaks_view_start_ = view_start;
     peaks_zoom_ = zoom;
+    peaks_start_ms_ = view_start_f;
+    peaks_end_ms_ = view_start_f + span_ms;
 }
 
 void AudioWaveformItem::paint(QPainter *painter) {
@@ -426,7 +568,7 @@ void AudioWaveformItem::paint(QPainter *painter) {
     painter->fillRect(QRectF(0, 0, w, kRulerHeight), kRulerBackground);
 
     const double zoom = std::max(1.0, vm_->zoomPxPerSec());
-    const double view_start = vm_->viewStartMs();
+    const double view_start = vm_->viewStartMsF();
     const double seconds_visible = w * 1000.0 / zoom;
     const double line_width = std::max(1.0, double(vm_->lineThickness()));
 
@@ -470,8 +612,12 @@ void AudioWaveformItem::paint(QPainter *painter) {
     const double start_x = msToX(start_ms);
     const double end_x = msToX(end_ms);
 
-    if (show_spectrum && !spectrum_.isNull())
-        painter->drawImage(QRectF(0, wave_top, w, wave_height), spectrum_);
+    if (show_spectrum && !spectrum_.isNull() && spectrum_end_ms_ > spectrum_start_ms_) {
+        const double left_x = msToX(spectrum_start_ms_);
+        const double right_x = msToX(spectrum_end_ms_);
+        if (right_x > left_x)
+            painter->drawImage(QRectF(left_x, wave_top, right_x - left_x, wave_height), spectrum_);
+    }
     const double sel_left = std::clamp(start_x, 0.0, w);
     const double sel_right = std::clamp(end_x, 0.0, w);
     if (sel_right > sel_left)
@@ -484,6 +630,12 @@ void AudioWaveformItem::paint(QPainter *painter) {
 
     if (!show_spectrum && peaks_valid_) {
         const int columns = std::min<int>(peaks_width_, int(peak_min_.size()));
+        const int screen_columns = int(std::ceil(w));
+        const double view_end = view_start + seconds_visible;
+        const bool exact_peaks = peaks_end_ms_ > peaks_start_ms_
+            && columns == int(w)
+            && std::abs(peaks_start_ms_ - view_start) < 0.5
+            && std::abs(peaks_end_ms_ - view_end) < 0.5;
         const bool show_average = vm_->waveformStyle() == 1;
         const double amp_scale = vm_->amplitudeScale();
         QPen outside_pen(kWaveOutside);
@@ -496,22 +648,31 @@ void AudioWaveformItem::paint(QPainter *painter) {
         rms_inside_pen.setWidthF(1.0);
         bool inside = false;
         painter->setPen(outside_pen);
-        for (int x = 0; x < columns; ++x) {
+        const int loop_count = exact_peaks ? columns : screen_columns;
+        const double cached_span = std::max(1e-6, peaks_end_ms_ - peaks_start_ms_);
+        for (int x = 0; x < loop_count; ++x) {
+            int src = x;
+            if (!exact_peaks) {
+                const double t = view_start + (x + 0.5) * 1000.0 / zoom;
+                src = int(std::floor((t - peaks_start_ms_) * columns / cached_span));
+                if (src < 0 || src >= columns)
+                    continue;
+            }
             const double column_x = x + 0.5;
             const bool selected = column_x >= sel_left && column_x < sel_right;
             if (selected != inside) {
                 painter->setPen(selected ? inside_pen : outside_pen);
                 inside = selected;
             }
-            const double low = std::clamp(double(peak_min_[size_t(x)]) * amp_scale, -1.0, 1.0);
-            const double high = std::clamp(double(peak_max_[size_t(x)]) * amp_scale, -1.0, 1.0);
+            const double low = std::clamp(double(peak_min_[size_t(src)]) * amp_scale, -1.0, 1.0);
+            const double high = std::clamp(double(peak_max_[size_t(src)]) * amp_scale, -1.0, 1.0);
             double y_top = center_y - high * amplitude;
             double y_bottom = center_y - low * amplitude;
             if (y_bottom - y_top < 1.0)
                 y_bottom = y_top + 1.0;
             painter->drawLine(QPointF(column_x, y_top), QPointF(column_x, y_bottom));
-            if (show_average && size_t(x) < peak_rms_.size()) {
-                const double rms = std::clamp(double(peak_rms_[size_t(x)]) * amp_scale, 0.0, 1.0);
+            if (show_average && size_t(src) < peak_rms_.size()) {
+                const double rms = std::clamp(double(peak_rms_[size_t(src)]) * amp_scale, 0.0, 1.0);
                 if (rms > 0.0) {
                     const double rms_top = center_y - rms * amplitude;
                     const double rms_bottom = std::max(rms_top + 1.0, center_y + rms * amplitude);
@@ -732,6 +893,7 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
         QQuickPaintedItem::mousePressEvent(event);
         return;
     }
+    stopZoomAnimation(false);
 
     if (drag_mode_ != DragMode::None) {
         event->accept();
@@ -981,15 +1143,16 @@ void AudioWaveformItem::wheelEvent(QWheelEvent *event) {
     if (pixelDelta.isNull() && angleDelta.isNull())
         return;
 
-    const auto zoomSteps = [&]() -> double {
-        if (!angleDelta.isNull())
-            return double(angleDelta.y() != 0 ? angleDelta.y() : angleDelta.x()) / 120.0;
-        return double(pixelDelta.y() != 0 ? pixelDelta.y() : pixelDelta.x()) / 120.0;
+    const auto zoomSteps = [&](double pxDivisor) -> double {
+        if (!pixelDelta.isNull())
+            return double(pixelDelta.y() != 0 ? pixelDelta.y() : pixelDelta.x()) / pxDivisor;
+        return double(angleDelta.y() != 0 ? angleDelta.y() : angleDelta.x()) / 120.0;
     };
 
     if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+        stopZoomAnimation(false);
         wheel_scroll_accum_ms_ = 0.0;
-        const double steps = zoomSteps();
+        const double steps = zoomSteps(40.0);
         if ((wheel_vzoom_accum_ > 0.0 && steps < 0.0) || (wheel_vzoom_accum_ < 0.0 && steps > 0.0))
             wheel_vzoom_accum_ = 0.0;
         wheel_vzoom_accum_ += steps * 3.0;
@@ -1001,10 +1164,18 @@ void AudioWaveformItem::wheelEvent(QWheelEvent *event) {
     } else if (event->modifiers().testFlag(Qt::ControlModifier) != vm_->wheelDefaultsToZoom()) {
         wheel_scroll_accum_ms_ = 0.0;
         wheel_vzoom_accum_ = 0.0;
-        const double steps = zoomSteps();
-        if (steps != 0.0)
-            vm_->zoomBy(std::pow(1.25, steps));
+        if (!pixelDelta.isNull()) {
+            stopZoomAnimation(false);
+            const double steps = double(pixelDelta.y() != 0 ? pixelDelta.y() : pixelDelta.x()) / 80.0;
+            if (steps != 0.0)
+                vm_->zoomByAt(std::pow(1.25, steps), event->position().x());
+        } else {
+            const double steps = double(angleDelta.y() != 0 ? angleDelta.y() : angleDelta.x()) / 120.0;
+            if (steps != 0.0)
+                startOrExtendSmoothZoom(std::pow(1.16, steps), event->position().x());
+        }
     } else {
+        stopZoomAnimation(false);
         wheel_vzoom_accum_ = 0.0;
         double deltaMs = 0.0;
         if (!pixelDelta.isNull()) {
@@ -1031,4 +1202,36 @@ void AudioWaveformItem::wheelEvent(QWheelEvent *event) {
     }
 
     event->accept();
+}
+
+bool AudioWaveformItem::event(QEvent *event) {
+    if (event->type() == QEvent::NativeGesture && vm_ && vm_->hasAudio()) {
+        auto *gesture = static_cast<QNativeGestureEvent *>(event);
+        switch (gesture->gestureType()) {
+        case Qt::BeginNativeGesture:
+            stopZoomAnimation(false);
+            pinch_active_ = true;
+            event->accept();
+            return true;
+        case Qt::ZoomNativeGesture: {
+            stopZoomAnimation(false);
+            const double v = gesture->value();
+            if (std::isfinite(v) && std::abs(v) > 1e-9) {
+                const double factor = std::exp(std::clamp(v, -1.0, 1.0));
+                vm_->zoomByAt(factor, gesture->position().x());
+            }
+            event->accept();
+            return true;
+        }
+        case Qt::EndNativeGesture:
+            pinch_active_ = false;
+            force_full_refresh_ = true;
+            polish();
+            event->accept();
+            return true;
+        default:
+            break;
+        }
+    }
+    return QQuickPaintedItem::event(event);
 }

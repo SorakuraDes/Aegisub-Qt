@@ -4,8 +4,10 @@
 // mangle if a Qt header were parsed first (same rule as undo_manager.h).
 #include <libaegisub/signal.h>
 
-#include <QQuickPaintedItem>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QQuickPaintedItem>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <vector>
@@ -37,6 +39,10 @@ public:
     QObject *karaokeViewModel() const;
     void setKaraokeViewModel(QObject *view_model);
 
+    bool isZoomAnimating() const { return zoom_anim_active_; }
+    double targetZoomPxPerSec() const;
+    int fullRefreshCount() const { return full_refresh_count_; }
+
     void paint(QPainter *painter) override;
     void geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) override;
 
@@ -54,6 +60,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseUngrabEvent() override;
     void wheelEvent(QWheelEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
     enum class DragMode { None, Marker, ShiftLine, SyllableBoundary };
@@ -66,6 +73,9 @@ private:
     void updatePreviewFromMarkers();
     void updateHoverCursor(double x, Qt::KeyboardModifiers modifiers);
     void resetDrag();
+    void startOrExtendSmoothZoom(double factor, double anchorX);
+    void stepZoomAnimation(double overrideDtMs = -1.0);
+    void stopZoomAnimation(bool refreshNow);
 
     double xToMs(double x) const;
     double msToX(double ms) const;
@@ -85,6 +95,8 @@ private:
     qint64 spectrum_start_ = -1;
     qint64 spectrum_end_ = -1;
     qint64 spectrum_decoded_ = -1;
+    double spectrum_start_ms_ = 0.0;
+    double spectrum_end_ms_ = 0.0;
     bool retry_pending_ = false;
     void invalidatePeaks();
 
@@ -102,6 +114,18 @@ private:
     bool drag_deferred_ = false;
     double wheel_scroll_accum_ms_ = 0.0;
     double wheel_vzoom_accum_ = 0.0;
+    bool pinch_active_ = false;
+    bool zoom_anim_active_ = false;
+    bool applying_zoom_anim_ = false;
+    double zoom_anim_target_px_per_sec_ = 100.0;
+    double zoom_anim_anchor_x_ = 0.0;
+    double zoom_anim_anchor_ms_ = 0.0;
+    QTimer zoom_anim_timer_;
+    QElapsedTimer zoom_anim_clock_;
+    bool force_full_refresh_ = true;
+    int full_refresh_count_ = 0;
+    QElapsedTimer last_heavy_refresh_;
+    QTimer deferred_refresh_timer_;
     int preview_start_ms_ = 0;
     int preview_end_ms_ = 0;
 
@@ -109,6 +133,8 @@ private:
     int peaks_width_ = 0;
     int peaks_view_start_ = -1;
     double peaks_zoom_ = 0.0;
+    double peaks_start_ms_ = 0.0;
+    double peaks_end_ms_ = 0.0;
     std::vector<float> peak_min_;
     std::vector<float> peak_max_;
     std::vector<float> peak_rms_;

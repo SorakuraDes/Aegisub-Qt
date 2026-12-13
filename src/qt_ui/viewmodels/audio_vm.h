@@ -114,6 +114,7 @@ public:
     void setNextLineOnCommit(bool enabled);
     double zoomPxPerSec() const;
     int viewStartMs() const;
+    double viewStartMsF() const { return view_start_ms_f_; }
     int activeStartMs() const;
     int activeEndMs() const;
     double volume() const;
@@ -216,6 +217,9 @@ public:
     Q_INVOKABLE bool playFrom(int start_ms, bool sync_video = false);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void zoomBy(double factor);
+    Q_INVOKABLE void zoomByAt(double factor, double anchor_x_px);
+    /// Set zoom directly while keeping `anchor_ms` pinned at `anchor_x_px`.
+    void setZoomAtAnchor(double new_zoom_px_per_sec, double anchor_x_px, double anchor_ms);
     Q_INVOKABLE void scrollByMs(int delta_ms);
     Q_INVOKABLE void centerOnActiveLine();
     /// Clamp the range, write Start/End of the active line and push one
@@ -294,6 +298,8 @@ private:
     void setError(const QString &message);
     void resetError();
     void applyVolumePercent(int value);
+    void scheduleOptionFlush();
+    void setViewStartMsF(double ms);
     void stopPlayback(bool capture_position = true);
     void onPlaybackTick();
     void onFileCommitted(int type, const AssDialogue *single_line);
@@ -321,6 +327,7 @@ private:
     int active_start_ms_ = 0;
     int active_end_ms_ = 0;
     int view_start_ms_ = 0;
+    double view_start_ms_f_ = 0.0;
     double zoom_px_per_sec_ = 100.0;
     double viewport_width_px_ = 0.0;
     int playback_time_ms_ = 0;
@@ -359,6 +366,7 @@ private:
     std::vector<agi::signal::Connection> render_option_connections_;
 
     QTimer playback_timer_;
+    QTimer option_flush_timer_;
     agi::signal::Connection commit_connection_;
     agi::signal::Connection follow_option_;
     agi::signal::Connection auto_commit_option_;

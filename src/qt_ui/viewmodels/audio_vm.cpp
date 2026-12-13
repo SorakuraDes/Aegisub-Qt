@@ -133,6 +133,9 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
     playback_timer_.setTimerType(Qt::PreciseTimer);
     playback_timer_.setInterval(16);
     connect(&playback_timer_, &QTimer::timeout, this, &AudioViewModel::onPlaybackTick);
+    option_flush_timer_.setSingleShot(true);
+    option_flush_timer_.setInterval(40);
+    connect(&option_flush_timer_, &QTimer::timeout, this, [] { aegisub_qt::FlushOptions(); });
 
     if (file_)
         commit_connection_ = file_->AddCommitListener(&AudioViewModel::onFileCommitted, this);
@@ -154,6 +157,10 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
 
 AudioViewModel::~AudioViewModel() {
     playback_timer_.stop();
+    if (option_flush_timer_.isActive()) {
+        option_flush_timer_.stop();
+        aegisub_qt::FlushOptions();
+    }
     bridge_.Stop();
 }
 
@@ -404,11 +411,24 @@ void AudioViewModel::setVolume(double volume) {
     setVolumePercent(cubicScaleToSlider(volume));
 }
 
+void AudioViewModel::scheduleOptionFlush() {
+    option_flush_timer_.start();
+}
+
+void AudioViewModel::setViewStartMsF(double ms) {
+    const double visible = viewport_width_px_ > 0.0
+        ? std::max(1.0, viewport_width_px_ * 1000.0 / std::max(1.0, zoom_px_per_sec_))
+        : double(visibleMs());
+    const double max_start = std::max(0.0, double(durationMs()) - visible);
+    view_start_ms_f_ = std::clamp(ms, 0.0, max_start);
+    view_start_ms_ = int(std::lround(view_start_ms_f_));
+}
+
 void AudioViewModel::setVolumePercent(int value) {
     const int clamped = std::clamp(value, 0, 100);
     if (config::opt && OPT_GET("Audio/Volume")->GetInt() != clamped) {
         OPT_SET("Audio/Volume")->SetInt(clamped);
-        aegisub_qt::FlushOptions();
+        scheduleOptionFlush();
         return;
     }
     applyVolumePercent(clamped);
@@ -420,7 +440,7 @@ void AudioViewModel::setVerticalZoom(int value) {
         OPT_SET("Audio/Zoom/Vertical")->SetInt(clamped);
         if (link_vertical_zoom_ && OPT_GET("Audio/Volume")->GetInt() != clamped)
             OPT_SET("Audio/Volume")->SetInt(clamped);
-        aegisub_qt::FlushOptions();
+        scheduleOptionFlush();
         return;
     }
     const bool zoom_changed = (vertical_zoom_ != clamped);
@@ -582,6 +602,7 @@ bool AudioViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
     source_track_count_ = int(tracks.size());
     track_label_ = tracks.size() > 1 ? describeTrack(tracks, chosen_track) : QString();
     view_start_ms_ = 0;
+    view_start_ms_f_ = 0.0;
     playback_time_ms_ = 0;
     if (!quiet)
         resetError();
@@ -614,6 +635,7 @@ bool AudioViewModel::openDummyAudio() {
     track_label_.clear();
     source_track_count_ = 0;
     view_start_ms_ = 0;
+    view_start_ms_f_ = 0.0;
     playback_time_ms_ = 0;
     resetError();
     refreshActiveTimes();
@@ -638,6 +660,7 @@ void AudioViewModel::closeAudio() {
     cancelPendingTrackSelection();
     playback_time_ms_ = 0;
     view_start_ms_ = 0;
+    view_start_ms_f_ = 0.0;
     zoom_px_per_sec_ = 100.0;
 
     emit audioChanged();
@@ -942,19 +965,35 @@ void AudioViewModel::stop() {
 }
 
 void AudioViewModel::zoomBy(double factor) {
-    if (!hasAudio() || factor <= 0.0)
+    zoomByAt(factor, viewport_width_px_ * 0.5);
+}
+
+void AudioViewModel::zoomByAt(double factor, double anchor_x_px) {
+    if (!hasAudio() || !std::isfinite(factor) || factor <= 0.0)
         return;
 
-    const int visible = visibleMs();
-    const double center_ms = view_start_ms_ + visible / 2.0;
-    const double new_zoom = std::clamp(zoom_px_per_sec_ * factor, 20.0, 800.0);
-    if (new_zoom == zoom_px_per_sec_)
+    const double old_zoom = std::max(1.0, zoom_px_per_sec_);
+    const double width = viewport_width_px_ > 0.0 ? viewport_width_px_ : 600.0;
+    const double anchor_x = std::clamp(anchor_x_px, 0.0, width);
+    const double anchor_ms = view_start_ms_f_ + anchor_x * 1000.0 / old_zoom;
+    setZoomAtAnchor(old_zoom * factor, anchor_x, anchor_ms);
+}
+
+void AudioViewModel::setZoomAtAnchor(double new_zoom_px_per_sec, double anchor_x_px, double anchor_ms) {
+    if (!hasAudio() || !std::isfinite(new_zoom_px_per_sec) || new_zoom_px_per_sec <= 0.0)
         return;
+
+    const double old_zoom = std::max(1.0, zoom_px_per_sec_);
+    const double new_zoom = std::clamp(new_zoom_px_per_sec, 20.0, 800.0);
+    const double width = viewport_width_px_ > 0.0 ? viewport_width_px_ : 600.0;
+    const double anchor_x = std::clamp(anchor_x_px, 0.0, width);
+    const double prev_start_f = view_start_ms_f_;
 
     zoom_px_per_sec_ = new_zoom;
-    const int new_visible = visibleMs();
-    view_start_ms_ = std::clamp(int(center_ms - new_visible / 2.0), 0,
-                                std::max(0, durationMs() - new_visible));
+    setViewStartMsF(anchor_ms - anchor_x * 1000.0 / new_zoom);
+    if (std::abs(new_zoom - old_zoom) < 1e-9 && std::abs(view_start_ms_f_ - prev_start_f) < 1e-6)
+        return;
+
     emit viewChanged();
 }
 
@@ -962,13 +1001,12 @@ void AudioViewModel::scrollByMs(int delta_ms) {
     if (!hasAudio() || delta_ms == 0)
         return;
 
-    const int visible = visibleMs();
-    const int target = std::clamp(view_start_ms_ + delta_ms, 0,
-                                  std::max(0, durationMs() - visible));
-    if (target == view_start_ms_)
+    const double prev_f = view_start_ms_f_;
+    const int prev_i = view_start_ms_;
+    setViewStartMsF(view_start_ms_f_ + double(delta_ms));
+    if (view_start_ms_ == prev_i && std::abs(view_start_ms_f_ - prev_f) < 1e-6)
         return;
 
-    view_start_ms_ = target;
     emit viewChanged();
 }
 
@@ -980,12 +1018,11 @@ void AudioViewModel::centerOnActiveLine() {
     const int center = active_end_ms_ > active_start_ms_
         ? active_start_ms_ + (active_end_ms_ - active_start_ms_) / 2
         : active_start_ms_;
-    const int target = std::clamp(center - visible / 2, 0,
-                                  std::max(0, durationMs() - visible));
-    if (target == view_start_ms_)
+    const int prev = view_start_ms_;
+    setViewStartMsF(double(center - visible / 2));
+    if (view_start_ms_ == prev)
         return;
 
-    view_start_ms_ = target;
     emit viewChanged();
 }
 
@@ -1197,8 +1234,7 @@ int AudioViewModel::visibleMs() const {
 }
 
 void AudioViewModel::clampView() {
-    const int visible = visibleMs();
-    view_start_ms_ = std::clamp(view_start_ms_, 0, std::max(0, durationMs() - visible));
+    setViewStartMsF(view_start_ms_f_);
 }
 
 bool AudioViewModel::advanceViewForPlayhead() {
@@ -1212,8 +1248,7 @@ bool AudioViewModel::advanceViewForPlayhead() {
 
     // Move in pages, landing near the left so the next ticks only repaint.
     const int previous_start = view_start_ms_;
-    view_start_ms_ = int(playback_time_ms_ - visible * 0.15);
-    clampView();
+    setViewStartMsF(playback_time_ms_ - visible * 0.15);
     return view_start_ms_ != previous_start;
 }
 
