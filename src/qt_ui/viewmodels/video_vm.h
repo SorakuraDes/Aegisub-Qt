@@ -378,6 +378,9 @@ private:
     void onAudioPlaybackTimeChanged();
     /// Audio Play Line started or stopped: land on exact start / end / stop frame.
     void onAudioPlayingChanged();
+    /// User clicked/scrubbed the audio time ruler: stop video playback if needed
+    /// and jump directly to the frame at `ms`.
+    void onAudioPlayheadSeeked(int ms);
     /// AudioViewModel primed/reset timing on an untimed line after advancing.
     void onAudioActiveLinePrimed();
     void scheduleSubtitleReload();

@@ -28,8 +28,11 @@ class AudioWaveformItem : public QQuickPaintedItem {
                    NOTIFY karaokeViewModelChanged)
 
     Q_PROPERTY(QVariantMap colors READ colors WRITE setColors NOTIFY colorsChanged)
+    Q_PROPERTY(int rulerHeight READ rulerHeight CONSTANT)
 
 public:
+    static constexpr int kRulerHeight = 20;
+    int rulerHeight() const { return kRulerHeight; }
     QVariantMap colors() const { return colors_; }
     void setColors(const QVariantMap &colors);
     explicit AudioWaveformItem(QQuickItem *parent = nullptr);
@@ -63,7 +66,7 @@ protected:
     bool event(QEvent *event) override;
 
 private:
-    enum class DragMode { None, Marker, ShiftLine, SyllableBoundary };
+    enum class DragMode { None, PlayheadScrub, Marker, ShiftLine, SyllableBoundary };
 
     /// Internal karaoke boundary whose separator line is within the grab
     /// radius of `x`, or -1. Boundary i sits between syllables i and i+1.
@@ -71,7 +74,7 @@ private:
     /// Index of the syllable containing `ms`, or -1 outside the active line.
     int karaokeSyllableAtMs(int ms) const;
     void updatePreviewFromMarkers();
-    void updateHoverCursor(double x, Qt::KeyboardModifiers modifiers);
+    void updateHoverCursor(double x, double y, Qt::KeyboardModifiers modifiers);
     void resetDrag();
     void startOrExtendSmoothZoom(double factor, double anchorX);
     void stepZoomAnimation(double overrideDtMs = -1.0);

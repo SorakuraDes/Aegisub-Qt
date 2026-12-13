@@ -6,6 +6,21 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 44：音频窗口常驻播放头与顶部时间刻度条点击/拖动定位
+
+基线：Stage 43 之后（未提交）。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `CON`。
+
+- **常驻播放头绘制与音画双向联动**：
+  - [audio_waveform_item.h](../src/qt_ui/audio_waveform_item.h) / [audio_waveform_item.cpp](../src/qt_ui/audio_waveform_item.cpp)：暴露只读常量属性 `rulerHeight`（`kRulerHeight = 20`）；顶部时间刻度条底部绘制 `1 px` 分隔线；音频加载后在 `paint()` 中常驻绘制播放头（不再限于 `isPlaying()`）：顶部时间刻度条内绘制向下的五边形指示帽（裁切在控件边界内，不越界），下方贯穿波形/频谱区域绘制 `1.5 px` 高对比度垂直播放头线，并按播放头亮度叠加明暗对比描边底衬（频谱模式下 `3.5 px`、波形模式下 `3.0 px`），确保在浅/深主题与高亮频谱峰值带之上均清晰可辨；播放头绘于起止边界线之上，光标时间跟随当前播放头位置；仅当视频位置与播放头偏差达到 `>= 50 ms` 且 `>= 4 px` 时绘制 `drawVideoPosition()` 虚线，避免 1 帧量化造成双线重影。
+  - [audio_vm.h](../src/qt_ui/viewmodels/audio_vm.h) / [audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp) 与 [video_vm.h](../src/qt_ui/viewmodels/video_vm.h) / [video_vm.cpp](../src/qt_ui/viewmodels/video_vm.cpp)：新增 `AudioViewModel::seekPlayhead(int ms)`、`playheadSeeked(int ms)` 信号与 `seeking_playhead_` 重入守卫；打开音频时按当前视频位置（或活动行起点）初始化播放头；`stopPlayback()` 保留实际停止/结束位置（支持 `suppress_video_sync` 供标尺重定位时避免旧帧抢占）；未播放音频且未处于标尺擦洗时，`setVideoTimeMs()` 同步更新 `playback_time_ms_`，使切帧、视频跳转与视频播放时播放头平滑跟随且永不消失或意外跳回 0；`VideoViewModel::onAudioPlayheadSeeked()` 在用户点击/拖动顶部标尺时平稳停止播放并按目标帧变化按需解码刷新画面（同帧不重复解码）。
+- **按 `y < rulerHeight` 与 `y >= rulerHeight` 严格分区交互**：
+  - **顶部时间刻度条（`y < 20`）**：悬停显示 `Qt::PointingHandCursor`；左键按下进入 `DragMode::PlayheadScrub`（拖动时显示 `Qt::ClosedHandCursor`）立即调用 `seekPlayhead(xToMs(x))` 并支持按住拖动连续擦洗（即使指针纵向滑出标尺区仍保持擦洗模式直至松手），同步定位已加载视频帧，**绝不修改**当前字幕行 `Start`/`End`、卡拉 OK 音节或撤销栈；标尺区右键点击同样屏蔽改轴；音频或视频正在播放时点击标尺可平稳停止并直接跳至目标位置。
+  - **下方波形/频谱区（`y >= 20`）**：完整保留既有 Aegisub 打轴交互（左键设起点/拖拽选区、右键设终点、`Alt` 平移整行、边界拖拽、关键帧吸附及卡拉 OK 音节选择/边界拖拽与试听）。
+- **离屏回归测试、视觉自检与审计**：
+  - 新增 [stage44_integration_test.cpp](../src/qt_ui/stage44_integration_test.cpp) 并接入 [main.cpp](../src/qt_ui/main.cpp) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage44-audio-playhead-ruler`，`--stage44`）：覆盖顶部标尺/波形体悬停光标切换、顶部标尺左键点击/跨区连续拖动擦洗/右键点击/播放中点击/卡拉 OK 模式下点击（断言播放头与视频帧同步更新且 `Start`/`End` 与撤销栈零变动）、视频切帧/步进/播放后停止的播放头联动、浅/深主题 × 波形/频谱 4 态指示帽与垂直线像素级清晰度断言，以及下方波形区左键改起点/右键改终点/左键拖选区与单步撤销回归。
+  - 浅/深主题 × 波形/频谱 4 张截图已保存至 `.build-tools/stage44/audio-playhead-{waveform,spectrum}-{light,dark}.png` 并完成视觉自检（确认指示帽、对比描边垂直线与时间标签清晰无遮挡、无越界、无双线重影）。
+  - 双轨构建（`aegisub.exe`、`aegisub-qt.exe` 与 4 个 Qt 测试可执行文件）EXIT 0；`QT_QPA_FONTDIR=C:/Windows/Fonts` 下全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 "qt-*"` **41/41 PASS**；零 wx 审计 **176/176** Qt TU、0 wx 头/宏/PCH、`0/8` `libwx*.a`、`5/5` Qt PE 零 wx 导入（`ZERO-WX AUDIT: PASS`）；全部改动与新增文件保持纯 LF 换行符。
+
 ## Stage 42：`LayoutRes` 对齐 + 频谱强度/垂直缩放滑块 + 非活动行起止角标清晰绘制 + 播放当前行视频同步
 
 基线：Stage 41 之后（未提交，待实机验收后封板）。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/`、根 `meson.build` 与 `CON`。

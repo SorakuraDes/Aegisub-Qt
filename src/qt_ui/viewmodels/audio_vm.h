@@ -215,6 +215,10 @@ public:
     /// transport so the audio clock drives the video frames. Returns false (and
     /// leaves the player stopped) when playback could not be started.
     Q_INVOKABLE bool playFrom(int start_ms, bool sync_video = false);
+    /// Move the persistent playhead to `ms` (clamped to audio duration) without
+    /// altering active line timing. Stops active audio playback cleanly and
+    /// notifies VideoViewModel to jump to the corresponding frame.
+    Q_INVOKABLE void seekPlayhead(int ms);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void zoomBy(double factor);
     Q_INVOKABLE void zoomByAt(double factor, double anchor_x_px);
@@ -264,6 +268,8 @@ signals:
     void linePlaybackStarted();
     void playingChanged();
     void playbackTimeChanged();
+    /// User clicked/dragged the top time ruler to move the playhead.
+    void playheadSeeked(int ms);
     void followPlayheadChanged();
     void autoCommitChanged();
     void nextLineOnCommitChanged();
@@ -300,7 +306,7 @@ private:
     void applyVolumePercent(int value);
     void scheduleOptionFlush();
     void setViewStartMsF(double ms);
-    void stopPlayback(bool capture_position = true);
+    void stopPlayback(bool capture_position = true, bool suppress_video_sync = false);
     void onPlaybackTick();
     void onFileCommitted(int type, const AssDialogue *single_line);
     void onRestored();
@@ -345,6 +351,8 @@ private:
     bool sync_video_playback_ = false;
     /// True when playback reached playback_end_ms_ naturally (not manual stop).
     bool playback_finished_naturally_ = false;
+    /// Re-entrancy guard while seekPlayhead() notifies VideoViewModel.
+    bool seeking_playhead_ = false;
     double volume_ = 1.0;
     int volume_percent_ = 50;
     int vertical_zoom_ = 50;

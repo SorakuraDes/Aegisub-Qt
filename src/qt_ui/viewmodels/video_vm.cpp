@@ -1666,6 +1666,8 @@ void VideoViewModel::setAudioViewModel(AudioViewModel *audio) {
             this, &VideoViewModel::onAudioPlaybackTimeChanged);
     connect(audio_vm_, &AudioViewModel::playingChanged,
             this, &VideoViewModel::onAudioPlayingChanged);
+    connect(audio_vm_, &AudioViewModel::playheadSeeked,
+            this, &VideoViewModel::onAudioPlayheadSeeked);
     connect(audio_vm_, &AudioViewModel::activeLineTimingPrimed,
             this, &VideoViewModel::onAudioActiveLinePrimed);
 }
@@ -2149,6 +2151,16 @@ void VideoViewModel::onAudioPlayingChanged() {
         : std::clamp(bridge_->FrameAtTime(target_ms), 0, last);
     if (frame != current_frame_)
         setCurrentFrame(frame, true);
+}
+
+void VideoViewModel::onAudioPlayheadSeeked(int ms) {
+    if (!hasVideo() || frameCount() <= 0)
+        return;
+    if (playing_)
+        stopPlayback();
+    const int target = std::clamp(bridge_->FrameAtTime(ms), 0, frameCount() - 1);
+    if (target != current_frame_)
+        setCurrentFrame(target, true);
 }
 
 void VideoViewModel::onAudioActiveLinePrimed() {

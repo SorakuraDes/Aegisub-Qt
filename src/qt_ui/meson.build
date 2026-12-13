@@ -344,6 +344,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage41_integration_test.cpp',
         'stage42_integration_test.cpp',
         'stage43_integration_test.cpp',
+        'stage44_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -568,6 +569,12 @@ test('qt-stage42-parity', stage15_integration_test,
 
 test('qt-stage43-paste-over-and-snap-keyframes', stage15_integration_test,
     args: ['--stage43'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage44-audio-playhead-ruler', stage15_integration_test,
+    args: ['--stage44'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

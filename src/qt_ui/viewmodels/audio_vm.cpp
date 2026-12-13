@@ -18,6 +18,7 @@
 #include <libaegisub/log.h>
 
 #include <QFileInfo>
+#include <QScopedValueRollback>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -240,9 +241,18 @@ std::vector<AudioViewModel::InactiveLineRange> AudioViewModel::inactiveLineRange
 }
 
 void AudioViewModel::setVideoTimeMs(int ms) {
-    if (video_time_ms_ == ms) return;
-    video_time_ms_ = ms;
-    emit videoTimeChanged();
+    const bool video_changed = (video_time_ms_ != ms);
+    if (video_changed) {
+        video_time_ms_ = ms;
+        emit videoTimeChanged();
+    }
+    if (hasAudio() && !playing_ && !seeking_playhead_ && ms >= 0) {
+        const int clamped = std::clamp(ms, 0, std::max(0, durationMs()));
+        if (playback_time_ms_ != clamped) {
+            playback_time_ms_ = clamped;
+            emit playbackTimeChanged();
+        }
+    }
 }
 
 bool AudioViewModel::saveSelectionClip(const QUrl &url) {
@@ -603,10 +613,16 @@ bool AudioViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
     track_label_ = tracks.size() > 1 ? describeTrack(tracks, chosen_track) : QString();
     view_start_ms_ = 0;
     view_start_ms_f_ = 0.0;
-    playback_time_ms_ = 0;
     if (!quiet)
         resetError();
     refreshActiveTimes();
+    const int dur = std::max(0, durationMs());
+    if (video_time_ms_ >= 0)
+        playback_time_ms_ = std::clamp(video_time_ms_, 0, dur);
+    else if (active_start_ms_ > 0 || active_end_ms_ > 0)
+        playback_time_ms_ = std::clamp(active_start_ms_, 0, dur);
+    else
+        playback_time_ms_ = 0;
     centerOnActiveLine();
 
     emit audioChanged();
@@ -636,9 +652,15 @@ bool AudioViewModel::openDummyAudio() {
     source_track_count_ = 0;
     view_start_ms_ = 0;
     view_start_ms_f_ = 0.0;
-    playback_time_ms_ = 0;
     resetError();
     refreshActiveTimes();
+    const int dur = std::max(0, durationMs());
+    if (video_time_ms_ >= 0)
+        playback_time_ms_ = std::clamp(video_time_ms_, 0, dur);
+    else if (active_start_ms_ > 0 || active_end_ms_ > 0)
+        playback_time_ms_ = std::clamp(active_start_ms_, 0, dur);
+    else
+        playback_time_ms_ = 0;
     centerOnActiveLine();
 
     emit audioChanged();
@@ -958,6 +980,23 @@ bool AudioViewModel::playFrom(int start_ms, bool sync_video) {
     return true;
 }
 
+void AudioViewModel::seekPlayhead(int ms) {
+    if (!hasAudio())
+        return;
+
+    const int clamped = std::clamp(ms, 0, std::max(0, durationMs()));
+    if (playing_)
+        stopPlayback(false, /*suppress_video_sync=*/true);
+
+    if (playback_time_ms_ != clamped) {
+        playback_time_ms_ = clamped;
+        emit playbackTimeChanged();
+    }
+
+    QScopedValueRollback<bool> guard(seeking_playhead_, true);
+    emit playheadSeeked(clamped);
+}
+
 void AudioViewModel::stop() {
     if (!playing_)
         return;
@@ -1252,9 +1291,10 @@ bool AudioViewModel::advanceViewForPlayhead() {
     return view_start_ms_ != previous_start;
 }
 
-void AudioViewModel::stopPlayback(bool capture_position) {
+void AudioViewModel::stopPlayback(bool capture_position, bool suppress_video_sync) {
     const bool was_playing = playing_;
     const bool was_selection = playing_selection_;
+    const int prev_time = playback_time_ms_;
     if (was_playing && capture_position && !playback_finished_naturally_ && hasAudio()) {
         const int pos = std::clamp(sampleToMs(bridge_.CurrentSample()),
                                    playback_start_ms_, playback_end_ms_);
@@ -1263,6 +1303,9 @@ void AudioViewModel::stopPlayback(bool capture_position) {
 
     bridge_.Stop();
     playback_timer_.stop();
+
+    if (suppress_video_sync)
+        sync_video_playback_ = false;
 
     if (was_playing) {
         playing_ = false;
@@ -1276,12 +1319,8 @@ void AudioViewModel::stopPlayback(bool capture_position) {
     sync_video_playback_ = false;
     playback_finished_naturally_ = false;
 
-    // Play Line parks the playhead at the line start for the next attempt;
-    // full-stream playback (video sync) just stops where it is.
-    if (hasAudio() && was_selection) {
-        playback_time_ms_ = std::max(active_start_ms_, playback_time_ms_);
+    if (hasAudio() && (was_selection || playback_time_ms_ != prev_time))
         emit playbackTimeChanged();
-    }
 }
 
 void AudioViewModel::onPlaybackTick() {

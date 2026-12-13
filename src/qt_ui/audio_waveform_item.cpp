@@ -17,7 +17,6 @@
 #include <cmath>
 
 namespace {
-constexpr int kRulerHeight = 20;
 constexpr double kGrabRadiusPx = 6.0;
 constexpr double kDragTimingThresholdPx = 3.0;
 
@@ -310,9 +309,14 @@ void AudioWaveformItem::updatePreviewFromMarkers() {
     preview_end_ms_ = std::max(anchor_ms_, dragged_ms_);
 }
 
-void AudioWaveformItem::updateHoverCursor(double x, Qt::KeyboardModifiers modifiers) {
+void AudioWaveformItem::updateHoverCursor(double x, double y, Qt::KeyboardModifiers modifiers) {
     if (!vm_ || !vm_->hasAudio()) {
         unsetCursor();
+        return;
+    }
+
+    if (y < kRulerHeight) {
+        setCursor(Qt::PointingHandCursor);
         return;
     }
 
@@ -600,6 +604,8 @@ void AudioWaveformItem::paint(QPainter *painter) {
         painter->drawText(QRectF(x + 3, 2, 110, kRulerHeight - 2),
                           Qt::AlignLeft | Qt::AlignVCenter, formatTick(tick, step_ms));
     }
+    painter->setPen(kTickMajor);
+    painter->drawLine(QPointF(0, kRulerHeight - 0.5), QPointF(w, kRulerHeight - 0.5));
 
     // Waveform and spectrogram share the same time coordinates and overlays.
     const bool show_spectrum = vm_->spectrumMode();
@@ -825,22 +831,19 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
-    // ---- Playhead --------------------------------------------------------
-    if (vm_->isPlaying()) {
-        const double x = msToX(vm_->playbackTimeMs());
-        if (x >= 0 && x <= w) {
-            QPen pen(kPlayhead);
-            pen.setWidthF(1.0);
-            painter->setPen(pen);
-            painter->drawLine(QPointF(x, 0), QPointF(x, h));
-        }
-    }
+    // ---- Start / End lines ----------------------------------------------
+    drawBoundary(start_x, kStartLine, +1, show_spectrum);
+    drawBoundary(end_x, kEndLine, -1, show_spectrum);
 
     // ---- Video position --------------------------------------------------
+    const int playhead_ms = std::clamp(vm_->playbackTimeMs(), 0, std::max(0, vm_->durationMs()));
+    const double playhead_x = msToX(playhead_ms);
     if (vm_->drawVideoPosition()) {
         const int video_ms = vm_->videoTimeMs();
         const double x = msToX(video_ms);
-        if (video_ms >= 0 && x >= 0 && x <= w) {
+        if (video_ms >= 0 && x >= 0 && x <= w
+            && std::abs(video_ms - playhead_ms) >= 50
+            && std::abs(x - playhead_x) >= 4.0) {
             QPen video_pen(kPlayhead);
             video_pen.setStyle(Qt::DashLine);
             video_pen.setWidthF(1.0);
@@ -849,36 +852,74 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
+    // ---- Persistent playhead (ruler cap + vertical line) -----------------
+    if (playhead_x >= -8.0 && playhead_x <= w + 8.0) {
+        const bool light_playhead = kPlayhead.lightnessF() >= 0.5;
+        const QColor playhead_backdrop = light_playhead
+            ? QColor(0, 0, 0, show_spectrum ? 225 : 175)
+            : QColor(255, 255, 255, show_spectrum ? 235 : 190);
+
+        painter->save();
+        painter->setClipRect(QRectF(0.0, 0.0, w, h));
+
+        if (playhead_x >= 0.0 && playhead_x <= w) {
+            QPen back_pen(playhead_backdrop);
+            back_pen.setWidthF(show_spectrum ? 3.5 : 3.0);
+            back_pen.setCapStyle(Qt::FlatCap);
+            painter->setPen(back_pen);
+            painter->drawLine(QPointF(playhead_x, wave_top), QPointF(playhead_x, h));
+
+            QPen core_pen(kPlayhead);
+            core_pen.setWidthF(1.5);
+            core_pen.setCapStyle(Qt::FlatCap);
+            painter->setPen(core_pen);
+            painter->drawLine(QPointF(playhead_x, wave_top), QPointF(playhead_x, h));
+        }
+
+        // Downward-pointing indicator cap seated inside the top time ruler.
+        constexpr double kCapHalfW = 5.5;
+        constexpr double kCapTopY = 2.0;
+        constexpr double kCapShoulderY = 11.0;
+        const QPolygonF cap({
+            QPointF(playhead_x - kCapHalfW, kCapTopY),
+            QPointF(playhead_x + kCapHalfW, kCapTopY),
+            QPointF(playhead_x + kCapHalfW, kCapShoulderY),
+            QPointF(playhead_x, double(kRulerHeight)),
+            QPointF(playhead_x - kCapHalfW, kCapShoulderY),
+        });
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setBrush(kPlayhead);
+        QPen cap_pen(playhead_backdrop, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter->setPen(cap_pen);
+        painter->drawPolygon(cap);
+        painter->restore();
+    }
+
     // ---- Cursor time -----------------------------------------------------
     if (vm_->drawCursorTime()) {
-        const int cursor_ms = vm_->isPlaying() ? vm_->playbackTimeMs() : vm_->activeStartMs();
-        const double x = msToX(cursor_ms);
+        const double x = playhead_x;
         if (x >= -20 && x <= w + 20) {
             QFont cursor_font = painter->font();
             cursor_font.setPixelSize(9);
             painter->setFont(cursor_font);
             painter->setPen(kTickText);
-            const double label_x = std::clamp(x + 4.0, 0.0, std::max(0.0, w - 110.0));
+            const double label_x = std::clamp(x + 6.0, 0.0, std::max(0.0, w - 110.0));
             painter->drawText(QRectF(label_x, kRulerHeight + 2, 110, 14),
-                              Qt::AlignLeft | Qt::AlignVCenter, vm_->formatTime(cursor_ms));
+                              Qt::AlignLeft | Qt::AlignVCenter, vm_->formatTime(playhead_ms));
         }
     }
-
-    // ---- Start / End lines ----------------------------------------------
-    drawBoundary(start_x, kStartLine, +1, show_spectrum);
-    drawBoundary(end_x, kEndLine, -1, show_spectrum);
 }
 
 void AudioWaveformItem::hoverEnterEvent(QHoverEvent *event) {
     if (vm_ && vm_->autoFocus())
         forceActiveFocus(Qt::MouseFocusReason);
-    updateHoverCursor(event->position().x(), event->modifiers());
+    updateHoverCursor(event->position().x(), event->position().y(), event->modifiers());
     QQuickPaintedItem::hoverEnterEvent(event);
 }
 
 void AudioWaveformItem::hoverMoveEvent(QHoverEvent *event) {
     if (drag_mode_ == DragMode::None)
-        updateHoverCursor(event->position().x(), event->modifiers());
+        updateHoverCursor(event->position().x(), event->position().y(), event->modifiers());
     QQuickPaintedItem::hoverMoveEvent(event);
 }
 
@@ -902,8 +943,28 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 
     forceActiveFocus(Qt::MouseFocusReason);
     const double x = event->position().x();
+    const double y = event->position().y();
     const int duration = std::max(1, vm_->durationMs());
     const int clicked_ms = int(std::clamp(xToMs(x), 0.0, double(duration)));
+
+    // Top time ruler zone (y < kRulerHeight): click/drag scrubs the playhead
+    // (and syncs video frame) without ever touching active line Start/End or
+    // karaoke boundaries.
+    if (y < kRulerHeight) {
+        if (event->button() == Qt::LeftButton) {
+            const int scrub_ms = int(std::lround(std::clamp(xToMs(x), 0.0, double(vm_->durationMs()))));
+            drag_mode_ = DragMode::PlayheadScrub;
+            drag_button_ = Qt::LeftButton;
+            setKeepMouseGrab(true);
+            setCursor(Qt::ClosedHandCursor);
+            vm_->seekPlayhead(scrub_ms);
+            event->accept();
+            update();
+            return;
+        }
+        event->accept();
+        return;
+    }
 
     // Karaoke mode completely replaces the dialogue Start/End gesture: left
     // click selects a syllable or grabs an internal boundary, right click
@@ -1006,6 +1067,14 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 }
 
 void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
+    if (drag_mode_ == DragMode::PlayheadScrub && vm_) {
+        const int scrub_ms = int(std::lround(std::clamp(xToMs(event->position().x()), 0.0, double(vm_->durationMs()))));
+        vm_->seekPlayhead(scrub_ms);
+        event->accept();
+        update();
+        return;
+    }
+
     if (drag_mode_ == DragMode::SyllableBoundary && vm_ && karaoke_ &&
         karaoke_->karaokeMode()) {
         const int duration = std::max(1, vm_->durationMs());
@@ -1089,6 +1158,16 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
         return;
     }
 
+    if (drag_mode_ == DragMode::PlayheadScrub) {
+        const int scrub_ms = int(std::lround(std::clamp(xToMs(event->position().x()), 0.0, double(vm_->durationMs()))));
+        resetDrag();
+        vm_->seekPlayhead(scrub_ms);
+        event->accept();
+        update();
+        updateHoverCursor(event->position().x(), event->position().y(), event->modifiers());
+        return;
+    }
+
     if (drag_mode_ == DragMode::SyllableBoundary) {
         KaraokeViewModel *karaoke = karaoke_;
         resetDrag();
@@ -1101,7 +1180,7 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
             karaoke->commitTiming();
             karaoke->finishAutoCommitGesture();
         }
-        updateHoverCursor(event->position().x(), event->modifiers());
+        updateHoverCursor(event->position().x(), event->position().y(), event->modifiers());
         return;
     }
 
@@ -1116,7 +1195,7 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
         vm_->autoCommitLineTiming(start, end, true);
     else
         vm_->commitLineTiming(start, end);
-    updateHoverCursor(event->position().x(), event->modifiers());
+    updateHoverCursor(event->position().x(), event->position().y(), event->modifiers());
 }
 
 void AudioWaveformItem::mouseUngrabEvent() {
